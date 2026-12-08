@@ -146,9 +146,18 @@ export class App {
   startClock() {
     /** @type {number | undefined} */
     let timer;
+    let minute = -1;
     const tick = () => {
       if (document.visibilityState !== "visible") return;
-      this.view.renderClock(new Date(), this.clockZone);
+      const now = new Date();
+      // A remote zone's offset changes at its own DST transitions; recheck
+      // once a minute instead of waiting for the next forecast refresh.
+      const currentMinute = Math.floor(now.getTime() / 60_000);
+      if (currentMinute !== minute) {
+        minute = currentMinute;
+        this.updateZoneLabel(now);
+      }
+      this.view.renderClock(now, this.clockZone);
       // Re-align to the next whole second so the display never drifts.
       timer = window.setTimeout(tick, 1000 - (Date.now() % 1000) + 15);
     };
@@ -323,6 +332,19 @@ export class App {
       this.clockZone = { timeZone, remote: true, label };
     }
     this.view.renderClock(now, this.clockZone);
+  }
+
+  /**
+   * Recomputes the remote clock's "UTC±H" label for `now`.
+   * @param {Date} now
+   */
+  updateZoneLabel(now) {
+    const { timeZone, remote } = this.clockZone;
+    if (!remote || !timeZone) return;
+    const label = formatZoneOffset(now, timeZone);
+    if (label && label !== this.clockZone.label) {
+      this.clockZone = { ...this.clockZone, label };
+    }
   }
 
   /**

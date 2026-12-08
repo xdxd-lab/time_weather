@@ -322,3 +322,41 @@ test("retains equivalent queries and moves only the active option", async ({
   });
   expect(staleOptions).toEqual({ optionCount: 0, hasActive: false });
 });
+
+test("updates a remote clock's UTC offset at a DST change", async ({
+  page,
+}) => {
+  // New York springs forward at 2026-03-08 07:00 UTC (02:00 EST → 03:00 EDT).
+  await page.clock.install({ time: new Date("2026-03-08T06:59:30Z") });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "time-weather:preferences:v1",
+      JSON.stringify({
+        units: "metric",
+        place: {
+          id: "5128581",
+          name: "紐約",
+          latitude: 40.71,
+          longitude: -74.01,
+          timezone: "America/New_York",
+          source: "search",
+        },
+      }),
+    );
+  });
+  await page.route(FORECAST, (route) =>
+    route.fulfill({
+      json: forecastResponse({
+        timezone: "America/New_York",
+        timezone_abbreviation: "GMT-5",
+        utc_offset_seconds: -18000,
+      }),
+    }),
+  );
+  await page.goto("./");
+  await expect(page.locator("#place-name")).toHaveText("紐約");
+  await expect(page.locator("#clock-zone")).toHaveText("UTC−5");
+
+  await page.clock.runFor(60_000);
+  await expect(page.locator("#clock-zone")).toHaveText("UTC−4");
+});
