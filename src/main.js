@@ -13,6 +13,7 @@ try {
   console.error("[time-weather] Failed to start:", error);
   const status = document.getElementById("status");
   if (status) {
+    // Deliberately not from i18n.js: this must work even if that failed.
     status.textContent = "頁面載入失敗，請重新整理後再試";
     status.dataset.tone = "error";
   }

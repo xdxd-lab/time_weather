@@ -4,6 +4,7 @@
  * @see https://open-meteo.com/en/docs
  */
 
+import { isValidTimeZone, localDateHour } from "../format.js";
 import { fetchJson } from "./http.js";
 import {
   optionalNumber,
@@ -257,13 +258,93 @@ function column(value) {
  * @property {typeof fetch} [fetchImpl]
  */
 
+/** Response fields the parser reads; everything else (e.g. the model's grid
+ * coordinates) is dropped before the response is cached. */
+const CACHED_FIELDS = Object.freeze([
+  "timezone",
+  "timezone_abbreviation",
+  "utc_offset_seconds",
+  "current",
+  "hourly",
+  "daily",
+]);
+
 /**
- * Fetches and normalises the forecast for a coordinate.
+ * The subset of a raw response worth persisting for an offline first paint.
+ * @param {unknown} data
+ * @returns {Record<string, unknown>}
+ */
+export function cacheableForecastData(data) {
+  const root = requireRecord(data, "forecast");
+  return Object.fromEntries(
+    CACHED_FIELDS.filter((key) => key in root).map((key) => [key, root[key]]),
+  );
+}
+
+/**
+ * Drops hours and days that are already in the past at `nowMs`, so a cached
+ * forecast can be shown later. The location's current hour comes from its
+ * time zone, or from the response's UTC offset if the zone is unknown.
+ * @param {Forecast} forecast
+ * @param {number} nowMs
+ * @returns {Forecast | null} null when no upcoming hour or day remains.
+ */
+export function catchUpForecast(forecast, nowMs) {
+  // Prefer the zone's real current offset: the response's fixed offset is
+  // wrong after a DST change that happened since it was fetched.
+  const localHour = isValidTimeZone(forecast.timezone)
+    ? localDateHour(nowMs, forecast.timezone)
+    : new Date(nowMs + forecast.utcOffsetSeconds * 1000)
+        .toISOString()
+        .slice(0, 13);
+  const today = localHour.slice(0, 10);
+  const hourly = forecast.hourly.filter(
+    (slot) => slot.time.slice(0, 13) >= localHour,
+  );
+  const daily = forecast.daily.filter((day) => day.date >= today);
+  if (hourly.length === 0 || daily.length === 0) return null;
+  return {
+    ...forecast,
+    current: advanceCurrent(forecast.current, hourly[0]),
+    hourly,
+    daily,
+  };
+}
+
+/**
+ * Once the current hour has passed, the hourly forecast for the new hour is
+ * a better "now" than an old observation. The result is marked `estimated`,
+ * and values the hourly series lacks (humidity, wind, …) become unknown
+ * rather than showing an outdated observation as if it were current.
+ * @param {CurrentWeather} current
+ * @param {HourlySlot} slot The first upcoming hour.
+ * @returns {CurrentWeather}
+ */
+function advanceCurrent(current, slot) {
+  if (slot.time.slice(0, 13) <= current.time.slice(0, 13)) return current;
+  return {
+    time: slot.time,
+    temperature: slot.temperature ?? current.temperature,
+    weatherCode: slot.weatherCode ?? current.weatherCode,
+    isDay: slot.isDay,
+    estimated: true,
+    apparentTemperature: null,
+    humidity: null,
+    precipitation: null,
+    windSpeed: null,
+    windDirection: null,
+    pressure: null,
+  };
+}
+
+/**
+ * Fetches the forecast for a coordinate, returning both the normalised model
+ * and the raw response (for caching).
  * @param {{ latitude: number, longitude: number }} position
  * @param {FetchForecastOptions} options
- * @returns {Promise<Forecast>}
+ * @returns {Promise<{ forecast: Forecast, data: unknown }>}
  */
-export async function fetchForecast(position, options) {
+export async function fetchForecastData(position, options) {
   const url = buildForecastUrl({
     latitude: position.latitude,
     longitude: position.longitude,
@@ -277,5 +358,18 @@ export async function fetchForecast(position, options) {
     timeoutMs: options.timeoutMs,
     fetchImpl: options.fetchImpl,
   });
-  return parseForecast(data, options.units, options.hourlySlots);
+  return {
+    forecast: parseForecast(data, options.units, options.hourlySlots),
+    data,
+  };
+}
+
+/**
+ * Fetches and normalises the forecast for a coordinate.
+ * @param {{ latitude: number, longitude: number }} position
+ * @param {FetchForecastOptions} options
+ * @returns {Promise<Forecast>}
+ */
+export async function fetchForecast(position, options) {
+  return (await fetchForecastData(position, options)).forecast;
 }

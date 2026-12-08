@@ -128,7 +128,12 @@ export class WeatherView {
     this.conditionIcon.replaceChildren(
       createWeatherIcon(current.weatherCode, current.isDay, "condition-glyph"),
     );
-    setText(this.conditionText, weather.label);
+    setText(
+      this.conditionText,
+      current.estimated
+        ? t("weather.estimated", { condition: weather.label })
+        : weather.label,
+    );
     setText(this.temperature, formatTemperature(current.temperature));
     setText(
       this.temperatureRange,
@@ -325,9 +330,29 @@ export class WeatherView {
 
   /** Clears weather values after a failure with no data to fall back on. */
   renderUnavailable() {
-    this.hourlyTrend.hidden = true;
+    this.clearWeather(false);
+  }
+
+  /** Clears the previous place's values while the new forecast loads. */
+  renderPending() {
+    this.clearWeather(true);
+  }
+
+  /**
+   * @param {boolean} loading Whether new data is on its way (vs. failed).
+   */
+  clearWeather(loading) {
+    const condition = t(loading ? "weather.loading" : "weather.unavailable");
+    const listMessage = t(
+      loading ? "forecast.loading" : "forecast.unavailable",
+    );
+    // While loading, keep the empty trend frame so nothing below shifts.
+    this.hourlyTrend.hidden = !loading;
+    this.hourlyTrendArea.setAttribute("d", "");
+    this.hourlyTrendLine.setAttribute("d", "");
+    setText(this.hourlyTrendRange, "");
     this.conditionIcon.replaceChildren();
-    setText(this.conditionText, t("weather.unavailable"));
+    setText(this.conditionText, condition);
     setText(this.temperature, `${PLACEHOLDER}°`);
     setText(this.temperatureRange, "");
     for (const node of [
@@ -344,7 +369,7 @@ export class WeatherView {
     }
     for (const list of [this.hourlyList, this.dailyList]) {
       list.replaceChildren(
-        createElement("li", "list-placeholder", t("forecast.unavailable")),
+        createElement("li", "list-placeholder", listMessage),
       );
     }
     document.title = t("document.titleDefault");

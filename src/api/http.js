@@ -42,16 +42,81 @@ export function isAbortError(error) {
  * @property {AbortSignal} [signal] Cancels the request (error kind "aborted").
  * @property {number} [timeoutMs] Defaults to 10 seconds.
  * @property {typeof fetch} [fetchImpl] Injectable for tests.
+ * @property {number} [retries] Extra attempts after a transient failure
+ *   (network error or HTTP 502/503/504). Defaults to 1.
+ * @property {number} [retryDelayMs] Wait before each retry, doubled every
+ *   attempt. Defaults to 600 ms.
  */
 
+/** Gateway errors that usually clear up within a second. */
+const TRANSIENT_STATUSES = new Set([502, 503, 504]);
+
 /**
- * Fetches a URL and parses the body as JSON.
+ * Whether retrying the same request could succeed. Timeouts are excluded:
+ * the user has already waited the full timeout once.
+ * @param {RequestError} error
+ */
+export function isTransient(error) {
+  return (
+    error.kind === "network" ||
+    (error.kind === "http" && TRANSIENT_STATUSES.has(error.status ?? 0))
+  );
+}
+
+/**
+ * Resolves after `ms`, or rejects as "aborted" as soon as `signal` aborts.
+ * @param {number} ms
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<void>}
+ */
+function delay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new RequestError("aborted", "Request was cancelled."));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
+ * Fetches a URL and parses the body as JSON, retrying transient failures
+ * with exponential backoff. Each attempt has its own timeout.
  * @param {string | URL} url
  * @param {FetchJsonOptions} [options]
  * @returns {Promise<unknown>}
  * @throws {RequestError}
  */
 export async function fetchJson(url, options = {}) {
+  const { retries = 1, retryDelayMs = 600 } = options;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await fetchJsonOnce(url, options);
+    } catch (error) {
+      if (
+        attempt >= retries ||
+        !(error instanceof RequestError) ||
+        !isTransient(error)
+      ) {
+        throw error;
+      }
+      await delay(retryDelayMs * 2 ** attempt, options.signal);
+    }
+  }
+}
+
+/**
+ * One attempt of {@link fetchJson}.
+ * @param {string | URL} url
+ * @param {FetchJsonOptions} options
+ * @returns {Promise<unknown>}
+ * @throws {RequestError}
+ */
+async function fetchJsonOnce(url, options) {
   const { signal, timeoutMs = 10_000, fetchImpl = globalThis.fetch } = options;
   if (signal?.aborted) {
     throw new RequestError("aborted", "Request was cancelled.");

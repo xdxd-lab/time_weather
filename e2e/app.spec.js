@@ -181,6 +181,8 @@ test("supports keyboard selection and Escape", async ({ page }) => {
   // Selecting clears the query and blurs the input (closes touch keyboards).
   await expect(input).toHaveValue("");
   await expect(input).not.toBeFocused();
+  // Focus moves to the new place instead of being lost to <body>.
+  await expect(page.locator("#place-name")).toBeFocused();
 });
 
 test("clears the query with a second Escape", async ({ page }) => {
@@ -228,6 +230,7 @@ test("explains a failed forecast request", async ({ page, api }) => {
   const status = page.locator("#status");
   await expect(status).toHaveAttribute("data-tone", "error");
   await expect(status).toContainText("HTTP 503");
+  await expect(status).toContainText("可點「更新天氣」重試");
   await expect(page.locator("#refresh-button")).toBeEnabled();
 });
 
@@ -321,4 +324,210 @@ test("retains equivalent queries and moves only the active option", async ({
     };
   });
   expect(staleOptions).toEqual({ optionCount: 0, hasActive: false });
+});
+
+test("updates a remote clock's UTC offset at a DST change", async ({
+  page,
+}) => {
+  // New York springs forward at 2026-03-08 07:00 UTC (02:00 EST → 03:00 EDT).
+  await page.clock.install({ time: new Date("2026-03-08T06:59:30Z") });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "time-weather:preferences:v1",
+      JSON.stringify({
+        units: "metric",
+        place: {
+          id: "5128581",
+          name: "紐約",
+          latitude: 40.71,
+          longitude: -74.01,
+          timezone: "America/New_York",
+          source: "search",
+        },
+      }),
+    );
+  });
+  await page.route(FORECAST, (route) =>
+    route.fulfill({
+      json: forecastResponse({
+        timezone: "America/New_York",
+        timezone_abbreviation: "GMT-5",
+        utc_offset_seconds: -18000,
+      }),
+    }),
+  );
+  await page.goto("./");
+  await expect(page.locator("#place-name")).toHaveText("紐約");
+  await expect(page.locator("#clock-zone")).toHaveText("UTC−5");
+
+  await page.clock.runFor(60_000);
+  await expect(page.locator("#clock-zone")).toHaveText("UTC−4");
+});
+
+const FORECAST_CACHE = "time-weather:forecast:v1";
+
+test("shows a searched city's last forecast when the API fails", async ({
+  page,
+  api,
+}) => {
+  // Fixture data is "now" at 2026-11-19 10:45 in Taipei (02:45 UTC).
+  await page.clock.install({ time: new Date("2026-11-19T02:50:00Z") });
+  await page.goto("./");
+  await expectForecastRendered(page);
+  await searchTokyo(page);
+  await page.getByRole("option", { name: /東京/ }).click();
+  await expect(page.locator("#place-name")).toHaveText("東京");
+  await expect
+    .poll(() =>
+      page.evaluate((key) => localStorage.getItem(key), FORECAST_CACHE),
+    )
+    .not.toBeNull();
+  const cached = JSON.parse(
+    (await page.evaluate((key) => localStorage.getItem(key), FORECAST_CACHE)) ??
+      "{}",
+  );
+  expect(
+    cached.data.latitude,
+    "grid coordinates are not stored",
+  ).toBeUndefined();
+
+  api.allowConsoleError(/status of 500|Forecast request failed/);
+  await page.route(FORECAST, (route) =>
+    route.fulfill({ status: 500, json: { error: true, reason: "down" } }),
+  );
+  await page.clock.fastForward("01:00:00");
+  await page.reload();
+
+  await expect(page.locator("#place-name")).toHaveText("東京");
+  await expect(page.locator("#temperature")).not.toHaveText("--°");
+  await expect(page.locator("#hourly-list > li.hour").first()).toBeVisible();
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-tone", "error");
+  await expect(status).toContainText("目前顯示");
+  // An hour later, "now" comes from the cached hourly forecast.
+  await expect(page.locator("#condition-text")).toContainText("（預報推估）");
+  await expect(page.locator("#detail-wind")).toHaveText("--");
+});
+
+test("never caches the device position or the default place", async ({
+  page,
+  context,
+  api,
+}) => {
+  // Chromium may log the initial denial before permission is granted.
+  api.allowConsoleError(/not allowed access to system location/);
+  await page.goto("./");
+  await expectForecastRendered(page);
+  expect(
+    await page.evaluate((key) => localStorage.getItem(key), FORECAST_CACHE),
+  ).toBeNull();
+
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 35.689487, longitude: 139.691711 });
+  await page.locator("#locate-button").click();
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+  await expectForecastRendered(page);
+  const stored = await page.evaluate(() => JSON.stringify(localStorage));
+  expect(stored).not.toContain(FORECAST_CACHE);
+  expect(stored).not.toContain("35.6");
+  expect(stored).not.toContain("目前位置");
+});
+
+test("clears the previous place's numbers while a new one loads", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  /** @type {() => void} */
+  let release = () => {};
+  const held = new Promise((resolve) => {
+    release = () => resolve(undefined);
+  });
+  await page.route(FORECAST, async (route) => {
+    await held;
+    await route.fulfill({ json: forecastResponse(TOKYO_ZONE) });
+  });
+  await searchTokyo(page);
+  await page.getByRole("option", { name: /東京/ }).click();
+
+  await expect(page.locator("#place-name")).toHaveText("東京");
+  await expect(page.locator("#temperature")).toHaveText("--°");
+  await expect(page.locator("#condition-text")).toHaveText("讀取天氣中…");
+  await expect(page.locator("#hourly-list > li.hour")).toHaveCount(0);
+  release();
+  await expectForecastRendered(page);
+});
+
+test("switches the unit back when the new units fail to load", async ({
+  page,
+  api,
+}) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  api.allowConsoleError(/status of 400|Forecast request failed/);
+  await page.route(FORECAST, (route) =>
+    route.fulfill({ status: 400, json: { error: true, reason: "bad" } }),
+  );
+  await page.locator("#units-imperial").click();
+
+  await expect(page.locator("#status")).toHaveAttribute("data-tone", "error");
+  await expect(page.locator("#units-metric")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator("#detail-feels")).toContainText("°C");
+});
+
+test("moves the hourly strip forward when the hour changes", async ({
+  page,
+  api,
+}) => {
+  // Fixture "now" is 10:45 in Taipei; the next hour starts at 03:00 UTC.
+  await page.clock.install({ time: new Date("2026-11-19T02:50:00Z") });
+  await page.goto("./");
+  await expectForecastRendered(page);
+  const second = page.locator("#hourly-list > li.hour .hour-time").nth(1);
+  await expect(second).toHaveText("11:00");
+  await expect(page.locator("#condition-text")).not.toContainText("推估");
+
+  // The service is down when the hour changes.
+  api.allowConsoleError(/status of 400|Forecast request failed/);
+  await page.route(FORECAST, (route) => {
+    api.forecastRequests.push(new URL(route.request().url()));
+    return route.fulfill({ status: 400, json: { error: true, reason: "x" } });
+  });
+  const before = api.forecastRequests.length;
+  await page.clock.runFor(11 * 60_000);
+  await expect(second).toHaveText("12:00");
+  await expect(
+    page.locator("#hourly-list > li.hour .hour-time").first(),
+  ).toHaveText("現在");
+  // "Now" is a forecast, marked as such, with no stale observations...
+  await expect(page.locator("#condition-text")).toContainText("（預報推估）");
+  await expect(page.locator("#detail-humidity")).toHaveText("--");
+  // ...and the app tried to replace it with real data, keeping the error.
+  expect(api.forecastRequests.length).toBeGreaterThan(before);
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-tone", "error");
+  await expect(status).toContainText("目前顯示");
+});
+
+test("ignores the Enter that commits an input method's text", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  await searchTokyo(page);
+  // Safari order: compositionend, then the same Enter submits the form.
+  await page.locator("#search-input").evaluate((input) => {
+    input.dispatchEvent(new CompositionEvent("compositionend", { data: "" }));
+    input.form?.requestSubmit();
+  });
+  await expect(page.locator("#search-panel")).toBeVisible();
+  await expect(page.locator("#place-name")).toHaveText("台北（預設）");
+
+  // A deliberate Enter afterwards still selects.
+  await page.waitForTimeout(100);
+  await page.locator("#search-input").press("Enter");
+  await expect(page.locator("#place-name")).toHaveText("東京");
 });

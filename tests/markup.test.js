@@ -78,4 +78,41 @@ describe("index.html", () => {
       );
     }
   });
+
+  it("preloads exactly the modules main.js imports", async () => {
+    /** @type {Set<string>} */
+    const graph = new Set();
+    /** @param {string} path Relative to the repository root. */
+    const visit = async (path) => {
+      if (graph.has(path)) return;
+      graph.add(path);
+      const source = await read(`../${path}`);
+      for (const [, specifier] of source.matchAll(
+        /^(?:import|export)\b[^;]*?\bfrom\s+"(\.[^"]+)"/gm,
+      )) {
+        await visit(new URL(specifier, `file:///${path}`).pathname.slice(1));
+      }
+    };
+    await visit("src/main.js");
+    graph.delete("src/main.js");
+    const preloaded = [
+      ...html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g),
+    ].map((match) => match[1]);
+    assert.deepEqual(preloaded.toSorted(), [...graph].toSorted());
+  });
+
+  it("ships every icon the manifest and page reference", async () => {
+    const manifest = JSON.parse(await read("../manifest.webmanifest"));
+    const theme = /name="theme-color"\s+content="([^"]+)"/.exec(html)?.[1];
+    assert.equal(manifest.theme_color, theme, "manifest matches the page");
+    assert.ok(
+      manifest.icons.some((icon) => icon.purpose === "maskable"),
+      "has a maskable icon for Android launchers",
+    );
+    const touch = /rel="apple-touch-icon" href="([^"]+)"/.exec(html)?.[1];
+    for (const src of [...manifest.icons.map((icon) => icon.src), touch]) {
+      assert.ok(src, "icon path present");
+      await assert.doesNotReject(read(`../${src}`), `${src} exists`);
+    }
+  });
 });

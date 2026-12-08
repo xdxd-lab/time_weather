@@ -40,9 +40,31 @@
       content="https://xdxd-lab.github.io/time_weather/"
     />
     <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="stylesheet" href="assets/css/app.css" />
+    <!-- Warm the forecast API connection while the scripts load. -->
+    <link rel="preconnect" href="https://api.open-meteo.com" crossorigin />
     <script type="module" src="src/main.js"></script>
+    <!-- Fetch the whole module graph in parallel instead of one import level
+         per round trip (no build step bundles it). Kept in sync by
+         tests/markup.test.js. -->
+    <link rel="modulepreload" href="src/app.js" />
+    <link rel="modulepreload" href="src/api/forecast.js" />
+    <link rel="modulepreload" href="src/api/geocoding.js" />
+    <link rel="modulepreload" href="src/api/http.js" />
+    <link rel="modulepreload" href="src/api/validate.js" />
+    <link rel="modulepreload" href="src/config.js" />
+    <link rel="modulepreload" href="src/errors.js" />
+    <link rel="modulepreload" href="src/format.js" />
+    <link rel="modulepreload" href="src/geolocation.js" />
+    <link rel="modulepreload" href="src/i18n.js" />
+    <link rel="modulepreload" href="src/storage.js" />
+    <link rel="modulepreload" href="src/ui/dom.js" />
+    <link rel="modulepreload" href="src/ui/icons.js" />
+    <link rel="modulepreload" href="src/ui/search.js" />
+    <link rel="modulepreload" href="src/ui/view.js" />
+    <link rel="modulepreload" href="src/weather-codes.js" />
   </head>
   <body data-sky="clear" data-daylight="day">
     <a class="skip-link" href="#main">跳到主要內容</a>
@@ -119,7 +141,7 @@
             type="button"
             data-units="metric"
             aria-pressed="true"
-            aria-label="攝氏"
+            aria-label="°C 攝氏"
           >
             °C
           </button>
@@ -128,7 +150,7 @@
             type="button"
             data-units="imperial"
             aria-pressed="false"
-            aria-label="華氏"
+            aria-label="°F 華氏"
           >
             °F
           </button>
@@ -162,7 +184,7 @@
         <div class="now">
           <div class="now-main">
             <p class="hero-kicker"><span></span>目前天氣</p>
-            <h2 id="place-name" class="place-name">正在取得位置…</h2>
+            <h2 id="place-name" class="place-name" tabindex="-1">正在取得位置…</h2>
             <p id="place-region" class="place-region"></p>
             <div class="now-reading">
               <p id="temperature" class="temperature">--°</p>
@@ -228,7 +250,7 @@
         >
           <li class="list-placeholder">載入中…</li>
         </ol>
-        <div id="hourly-trend" class="hourly-trend" hidden>
+        <div id="hourly-trend" class="hourly-trend">
           <p class="hourly-trend-heading">
             <span>氣溫趨勢</span><span id="hourly-trend-range"></span>
           </p>

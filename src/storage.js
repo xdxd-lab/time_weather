@@ -126,3 +126,63 @@ export function savePreferences(storage, preferences) {
     return false;
   }
 }
+
+/**
+ * The last forecast for a place the user searched for. Forecasts for the
+ * device position or the default place are never written.
+ */
+export const FORECAST_CACHE_KEY = "time-weather:forecast:v1";
+
+/**
+ * @typedef {object} CachedForecast
+ * @property {string} placeId
+ * @property {import("./types.js").UnitSystem} units
+ * @property {number} fetchedAt Epoch ms.
+ * @property {unknown} data Raw API fields; re-validated when loaded.
+ */
+
+/**
+ * @param {KeyValueStore | null} storage
+ * @param {CachedForecast} entry
+ * @returns {boolean} Whether the entry was written.
+ */
+export function saveForecastCache(storage, entry) {
+  if (!storage) return false;
+  try {
+    storage.setItem(FORECAST_CACHE_KEY, JSON.stringify(entry));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Returns the cached entry if it matches the place and units and is younger
+ * than `maxAgeMs`. The `data` field is still untrusted.
+ * @param {KeyValueStore | null} storage
+ * @param {{ placeId: string, units: string, now: number, maxAgeMs: number }} query
+ * @returns {CachedForecast | null}
+ */
+export function loadForecastCache(storage, query) {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(FORECAST_CACHE_KEY);
+    if (!raw) return null;
+    /** @type {unknown} */
+    const value = JSON.parse(raw);
+    if (typeof value !== "object" || value === null) return null;
+    const entry = /** @type {Record<string, unknown>} */ (value);
+    const age =
+      typeof entry.fetchedAt === "number" ? query.now - entry.fetchedAt : NaN;
+    if (
+      entry.placeId !== query.placeId ||
+      entry.units !== query.units ||
+      !(age >= 0 && age <= query.maxAgeMs)
+    ) {
+      return null;
+    }
+    return /** @type {CachedForecast} */ (entry);
+  } catch {
+    return null;
+  }
+}

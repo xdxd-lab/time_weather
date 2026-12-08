@@ -43,6 +43,8 @@ export const APP_CONFIG = Object.freeze({
   refreshIntervalMs: 15 * 60_000,
   /** When the tab becomes visible again, refresh if data is older than this. */
   staleAfterMs: 10 * 60_000,
+  /** Show a cached forecast at startup only if it is younger than this. */
+  cacheMaxAgeMs: 6 * 60 * 60_000,
   /** Wait this long after the last keystroke before searching. */
   searchDebounceMs: 300,
   /** Maximum number of place suggestions to show. */

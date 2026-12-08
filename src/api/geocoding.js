@@ -142,3 +142,22 @@ export function describePlaceRegion(place) {
   const parts = [place.region, place.country].filter(Boolean);
   return [...new Set(parts)].join("・");
 }
+
+/**
+ * Region lines for a result list. Places that would otherwise read the same
+ * (e.g. two "Springfield・United States") get their coordinates appended.
+ * @param {readonly Place[]} places
+ * @returns {string[]}
+ */
+export function describeSearchResults(places) {
+  const lines = places.map(describePlaceRegion);
+  const keys = places.map((place, index) => `${place.name}|${lines[index]}`);
+  return lines.map((line, index) => {
+    if (keys.indexOf(keys[index]) === keys.lastIndexOf(keys[index])) {
+      return line;
+    }
+    const { latitude, longitude } = places[index];
+    const position = `${latitude.toFixed(2)}, ${longitude.toFixed(2)}`;
+    return line ? `${line}・${position}` : position;
+  });
+}

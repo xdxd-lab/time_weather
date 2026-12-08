@@ -3,13 +3,19 @@
  * view what to render. Data flow is one-way: events → state → view.
  */
 
-import { fetchForecast } from "./api/forecast.js";
+import {
+  cacheableForecastData,
+  catchUpForecast,
+  fetchForecastData,
+  parseForecast,
+} from "./api/forecast.js";
 import { searchPlaces } from "./api/geocoding.js";
 import { isAbortError } from "./api/http.js";
 import { APP_CONFIG } from "./config.js";
 import { describeError } from "./errors.js";
 import {
   deviceTimeZone,
+  formatDeviceDateTime,
   formatDeviceTime,
   formatUtcOffset,
   formatZoneOffset,
@@ -23,7 +29,9 @@ import {
 import { t } from "./i18n.js";
 import {
   getBrowserStorage,
+  loadForecastCache,
   loadPreferences,
+  saveForecastCache,
   savePreferences,
 } from "./storage.js";
 import { requireElement } from "./ui/dom.js";
@@ -51,6 +59,9 @@ const GEO_MESSAGES = Object.freeze({
 /** How often the auto-refresh loop checks whether data is due. */
 const REFRESH_CHECK_MS = 60_000;
 
+/** Data younger than this is not refetched just because the hour changed. */
+const MIN_CATCH_UP_REFRESH_AGE_MS = 5 * 60_000;
+
 export class App {
   /** @param {AppConfig} [config] */
   constructor(config = APP_CONFIG) {
@@ -72,6 +83,10 @@ export class App {
     /** Extra context for the status line, e.g. why the fallback is shown. */
     /** @type {string | null} */
     this.notice = null;
+    /** Consecutive failed refreshes, for backing off automatic retries. */
+    this.failures = 0;
+    /** Epoch ms of the last failed refresh; 0 = none. */
+    this.failedAt = 0;
     /** Increments on every place change so stale async work can bail out. */
     this.selection = 0;
     this.busy = false;
@@ -127,11 +142,15 @@ export class App {
       onSelect: (place) => {
         this.updatePreferences({ place });
         void this.showPlace(place);
+        // Keyboard and screen-reader users land on the new place, not <body>.
+        view.placeName.focus();
       },
     });
 
     window.addEventListener("online", () => {
-      void this.refreshForeground();
+      // A request started while offline is doomed; refresh() replaces it.
+      if (this.busy && this.request) void this.refresh({ background: true });
+      else void this.refreshForeground();
     });
     void getLocationPermission().then((permission) => {
       permission?.addEventListener("change", () => {
@@ -146,9 +165,19 @@ export class App {
   startClock() {
     /** @type {number | undefined} */
     let timer;
+    let minute = -1;
     const tick = () => {
       if (document.visibilityState !== "visible") return;
-      this.view.renderClock(new Date(), this.clockZone);
+      const now = new Date();
+      // A remote zone's offset changes at its own DST transitions; recheck
+      // once a minute instead of waiting for the next forecast refresh.
+      const currentMinute = Math.floor(now.getTime() / 60_000);
+      if (currentMinute !== minute) {
+        minute = currentMinute;
+        this.updateZoneLabel(now);
+        this.catchUp(now);
+      }
+      this.view.renderClock(now, this.clockZone);
       // Re-align to the next whole second so the display never drifts.
       timer = window.setTimeout(tick, 1000 - (Date.now() % 1000) + 15);
     };
@@ -167,7 +196,8 @@ export class App {
     setInterval(() => {
       if (
         document.visibilityState === "visible" &&
-        this.isOlderThan(refreshIntervalMs)
+        this.isOlderThan(refreshIntervalMs) &&
+        this.isRetryDue()
       ) {
         void this.refresh({ background: true });
       }
@@ -218,6 +248,19 @@ export class App {
     if (this.isOlderThan(ageMs)) void this.refresh({ background: true });
   }
 
+  /**
+   * After failures, wait 1, 2, 4… minutes (capped at the refresh interval)
+   * before the automatic loop tries again, instead of every minute.
+   */
+  isRetryDue() {
+    if (this.failures === 0) return true;
+    const backoff = Math.min(
+      REFRESH_CHECK_MS * 2 ** (this.failures - 1),
+      this.config.refreshIntervalMs,
+    );
+    return Date.now() - this.failedAt >= backoff;
+  }
+
   /** @param {number} ageMs */
   isOlderThan(ageMs) {
     return (
@@ -251,8 +294,10 @@ export class App {
     const controller = new AbortController();
     this.positionRequest = controller;
     this.place = null;
+    this.forecast = null;
     this.updatePreferences({ place: null });
     this.view.renderLocating();
+    this.view.renderPending();
     this.setBusy(true);
     this.view.renderStatus(t("status.locating"));
 
@@ -303,7 +348,61 @@ export class App {
     this.fetchedAt = 0;
     this.view.renderPlace(place);
     if (place.timezone) this.setClockZone(place.timezone, null);
+    if (!this.showCachedForecast(place)) this.view.renderPending();
     await this.refresh();
+  }
+
+  /**
+   * Paints the last forecast saved for a searched place, if it is recent,
+   * so the page has data before (or without) the network.
+   * @param {Place} place
+   * @returns {boolean} Whether cached data is now shown.
+   */
+  showCachedForecast(place) {
+    if (place.source !== "search") return false;
+    const now = Date.now();
+    const entry = loadForecastCache(this.storage, {
+      placeId: place.id,
+      units: this.preferences.units,
+      now,
+      maxAgeMs: this.config.cacheMaxAgeMs,
+    });
+    if (!entry) return false;
+    let forecast;
+    try {
+      forecast = catchUpForecast(
+        parseForecast(entry.data, entry.units, this.config.hourlySlots),
+        now,
+      );
+    } catch {
+      return false;
+    }
+    if (!forecast) return false;
+    this.forecast = forecast;
+    this.fetchedAt = entry.fetchedAt;
+    this.setClockZone(forecast.timezone, forecast.utcOffsetSeconds);
+    this.view.renderForecast(forecast, place);
+    return true;
+  }
+
+  /**
+   * Remembers a fresh forecast for the next visit. Privacy: only places the
+   * user searched for are cached; never the device's position or the default.
+   * @param {Place} place
+   * @param {unknown} data
+   */
+  cacheForecast(place, data) {
+    if (place.source !== "search") return;
+    try {
+      saveForecastCache(this.storage, {
+        placeId: place.id,
+        units: this.preferences.units,
+        fetchedAt: this.fetchedAt,
+        data: cacheableForecastData(data),
+      });
+    } catch {
+      // Caching is an optimisation; never let it break a refresh.
+    }
   }
 
   /**
@@ -326,6 +425,46 @@ export class App {
   }
 
   /**
+   * Moves the displayed forecast forward when the location's hour changes,
+   * so "now" and "today" stay true between refreshes. A new local day also
+   * triggers a refresh, because today's high/low and sunrise have changed.
+   * @param {Date} now
+   */
+  catchUp(now) {
+    const forecast = this.forecast;
+    const place = this.place;
+    if (!forecast || !place) return;
+    const caught = catchUpForecast(forecast, now.getTime());
+    if (!caught || caught.hourly[0].time === forecast.hourly[0].time) return;
+    this.forecast = caught;
+    this.view.renderForecast(caught, place);
+    // An estimate should be short-lived: fetch real observations, unless the
+    // data is brand new (the API may lag the hour) or retries are backing off.
+    const newDay = caught.daily[0].date !== forecast.daily[0].date;
+    if (
+      (newDay || caught.current.estimated) &&
+      !this.busy &&
+      Date.now() - this.fetchedAt >= MIN_CATCH_UP_REFRESH_AGE_MS &&
+      this.isRetryDue()
+    ) {
+      void this.refresh({ background: true });
+    }
+  }
+
+  /**
+   * Recomputes the remote clock's "UTC±H" label for `now`.
+   * @param {Date} now
+   */
+  updateZoneLabel(now) {
+    const { timeZone, remote } = this.clockZone;
+    if (!remote || !timeZone) return;
+    const label = formatZoneOffset(now, timeZone);
+    if (label && label !== this.clockZone.label) {
+      this.clockZone = { ...this.clockZone, label };
+    }
+  }
+
+  /**
    * Loads the forecast for the current place. Starting a new request cancels
    * the previous one, so out-of-order responses can never overwrite newer data.
    * @param {{ background?: boolean }} [options] Background refreshes keep the
@@ -338,10 +477,22 @@ export class App {
     const controller = new AbortController();
     this.request = controller;
     this.setBusy(true);
-    if (!options.background) this.view.renderStatus(t("status.loading"));
+    if (!options.background) {
+      const parts = [t("status.loading")];
+      if (
+        this.forecast &&
+        Date.now() - this.fetchedAt >= this.config.staleAfterMs
+      ) {
+        parts.unshift(t("status.stale", { time: this.staleTime() }));
+      }
+      // Explain a fallback right away; it also keeps the status line's
+      // length (and the hero's height) steady when the data arrives.
+      if (this.notice) parts.push(this.notice);
+      this.view.renderStatus(parts.join("・"));
+    }
 
     try {
-      const forecast = await fetchForecast(place, {
+      const { forecast, data } = await fetchForecastData(place, {
         units: this.preferences.units,
         forecastDays: this.config.forecastDays,
         hourlySlots: this.config.hourlySlots,
@@ -352,19 +503,29 @@ export class App {
       if (controller !== this.request) return;
       this.forecast = forecast;
       this.fetchedAt = Date.now();
+      this.failures = 0;
       this.setClockZone(forecast.timezone, forecast.utcOffsetSeconds);
       this.view.renderForecast(forecast, place);
       this.view.renderStatus(this.statusMessage());
+      this.cacheForecast(place, data);
     } catch (error) {
       if (isAbortError(error) || controller !== this.request) return;
       console.error("[time-weather] Forecast request failed:", error);
+      this.failures += 1;
+      this.failedAt = Date.now();
+      // Keep the unit buttons truthful: the data on screen is still in the
+      // old units, so switch the selection back.
+      if (this.forecast && this.forecast.units !== this.preferences.units) {
+        this.updatePreferences({ units: this.forecast.units });
+        this.view.renderUnits(this.forecast.units);
+      }
       const parts = [describeError(error)];
       if (this.forecast) {
-        const time = formatDeviceTime(this.fetchedAt, this.config.locale);
-        parts.push(t("status.stale", { time }));
+        parts.push(t("status.stale", { time: this.staleTime() }));
       } else {
         this.view.renderUnavailable();
       }
+      if (navigator.onLine !== false) parts.push(t("status.retry"));
       this.view.renderStatus(parts.join("・"), "error");
     } finally {
       if (controller === this.request) {
@@ -372,6 +533,18 @@ export class App {
         this.setBusy(false);
       }
     }
+  }
+
+  /**
+   * When the shown data was fetched: "HH:MM" today, otherwise with the date.
+   */
+  staleTime() {
+    const { locale } = this.config;
+    const sameDay =
+      new Date(this.fetchedAt).toDateString() === new Date().toDateString();
+    return sameDay
+      ? formatDeviceTime(this.fetchedAt, locale)
+      : formatDeviceDateTime(this.fetchedAt, locale);
   }
 
   statusMessage() {

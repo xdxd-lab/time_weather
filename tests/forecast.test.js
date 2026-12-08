@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 
 import {
   buildForecastUrl,
+  cacheableForecastData,
+  catchUpForecast,
   fetchForecast,
   parseForecast,
   roundCoordinate,
@@ -162,5 +164,84 @@ describe("fetchForecast", () => {
     assert.equal(calls.length, 1);
     assert.match(calls[0], /latitude=25\.03&longitude=121\.57/);
     assert.equal(forecast.hourly.length, 12);
+  });
+});
+
+describe("forecast caching helpers", () => {
+  it("keeps only the fields the parser reads", () => {
+    const data = cacheableForecastData(forecastResponse());
+    assert.deepEqual(Object.keys(data).sort(), [
+      "current",
+      "daily",
+      "hourly",
+      "timezone",
+      "timezone_abbreviation",
+      "utc_offset_seconds",
+    ]);
+    assert.ok(!("latitude" in data), "grid coordinates are not stored");
+  });
+
+  it("drops past hours and days for a later visit", () => {
+    const forecast = parseForecast(forecastResponse(), "metric");
+    // Fixture "now" is 2026-11-19T10:45 in UTC+8; move three hours ahead.
+    const later = Date.parse("2026-11-19T05:10:00Z");
+    const caught = catchUpForecast(forecast, later);
+    assert.ok(caught);
+    assert.equal(caught.hourly[0].time, "2026-11-19T13:00");
+    assert.equal(caught.hourly.length, forecast.hourly.length - 3);
+    assert.equal(caught.daily[0].date, forecast.daily[0].date);
+    // "Now" follows the hourly forecast for the new hour.
+    assert.equal(caught.current.time, "2026-11-19T13:00");
+    assert.equal(caught.current.temperature, caught.hourly[0].temperature);
+    assert.equal(caught.current.estimated, true);
+    assert.equal(caught.current.humidity, null, "no stale observation");
+    assert.equal(caught.current.windSpeed, null);
+  });
+
+  it("keeps the observation within its own hour", () => {
+    const forecast = parseForecast(forecastResponse(), "metric");
+    const caught = catchUpForecast(
+      forecast,
+      Date.parse("2026-11-19T02:55:00Z"),
+    );
+    assert.equal(caught?.current, forecast.current);
+  });
+
+  it("follows a DST change that happened after the fetch", () => {
+    // Fetched in New York during EDT (UTC−4); EST (UTC−5) starts 06:00 UTC.
+    const forecast = parseForecast(
+      forecastResponse({
+        timezone: "America/New_York",
+        utc_offset_seconds: -14400,
+      }),
+      "metric",
+    );
+    const times = forecast.hourly.map((slot, index) => ({
+      ...slot,
+      time: `2026-11-01T${String(index).padStart(2, "0")}:00`,
+    }));
+    const shifted = {
+      ...forecast,
+      current: { ...forecast.current, time: "2026-11-01T00:30" },
+      hourly: times,
+      daily: [{ ...forecast.daily[0], date: "2026-11-01" }],
+    };
+    // 06:30 UTC is 01:30 EST; the stale −4 h offset would say 02:30.
+    const caught = catchUpForecast(shifted, Date.parse("2026-11-01T06:30Z"));
+    assert.equal(caught?.hourly[0].time, "2026-11-01T01:00");
+  });
+
+  it("falls back to the response's offset for an unknown zone", () => {
+    const forecast = parseForecast(
+      forecastResponse({ timezone: "Not/AZone" }),
+      "metric",
+    );
+    const caught = catchUpForecast(forecast, Date.parse("2026-11-19T05:10Z"));
+    assert.equal(caught?.hourly[0].time, "2026-11-19T13:00");
+  });
+
+  it("gives up when nothing upcoming remains", () => {
+    const forecast = parseForecast(forecastResponse(), "metric");
+    assert.equal(catchUpForecast(forecast, Date.parse("2027-01-01")), null);
   });
 });

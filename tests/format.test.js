@@ -8,6 +8,7 @@ import {
   daysBetween,
   formatClock,
   formatDayLabel,
+  formatDeviceDateTime,
   formatLocalTime,
   formatPercent,
   formatPrecipitation,
@@ -19,6 +20,7 @@ import {
   formatWindSpeed,
   formatZoneOffset,
   isValidTimeZone,
+  roundHalfAwayFromZero,
 } from "../src/format.js";
 
 describe("number formatting", () => {
@@ -44,6 +46,45 @@ describe("number formatting", () => {
     assert.equal(formatPercent(79.4), "79%");
     assert.equal(formatPressure(1026.1), "1026 hPa");
     assert.equal(formatPressure(null), PLACEHOLDER);
+  });
+});
+
+describe("roundHalfAwayFromZero", () => {
+  it("rounds halves away from zero symmetrically", () => {
+    assert.equal(roundHalfAwayFromZero(2.5), 3);
+    assert.equal(roundHalfAwayFromZero(-2.5), -3);
+    assert.equal(roundHalfAwayFromZero(-0.4), 0);
+    assert.ok(!Object.is(roundHalfAwayFromZero(-0.4), -0), "never -0");
+  });
+
+  it("is free of binary floating-point artefacts", () => {
+    assert.equal(roundHalfAwayFromZero(1.005, 2), 1.01);
+    assert.equal(roundHalfAwayFromZero(0.15, 1), 0.2);
+    assert.equal(roundHalfAwayFromZero(-0.15, 1), -0.2);
+  });
+
+  it("handles values printed in exponent notation", () => {
+    assert.equal(roundHalfAwayFromZero(1e-7, 2), 0);
+    assert.equal(roundHalfAwayFromZero(5e-7, 6), 0.000001);
+    assert.equal(roundHalfAwayFromZero(1e22), 1e22);
+  });
+});
+
+describe("value clamping", () => {
+  it("formats negative temperatures symmetrically", () => {
+    assert.equal(formatTemperature(-2.5), "-3°");
+    assert.equal(formatTemperature(2.5), "3°");
+  });
+
+  it("never shows negative precipitation", () => {
+    assert.equal(formatPrecipitation(-0.04, "metric"), "0.0 mm");
+    assert.equal(formatPrecipitation(0.15, "metric"), "0.2 mm");
+    assert.equal(formatPrecipitation(0.005, "imperial"), "0.01 in");
+  });
+
+  it("keeps percentages within 0–100", () => {
+    assert.equal(formatPercent(100.4), "100%");
+    assert.equal(formatPercent(-1), "0%");
   });
 });
 
@@ -172,5 +213,13 @@ describe("time zones", () => {
     assert.equal(formatZoneOffset(summer, "America/New_York"), "UTC−4");
     assert.equal(formatZoneOffset(winter, "UTC"), "UTC");
     assert.equal(formatZoneOffset(winter, "Not/AZone"), null);
+  });
+});
+
+describe("formatDeviceDateTime", () => {
+  it("includes the date for data from an earlier day", () => {
+    const text = formatDeviceDateTime(new Date(2026, 11, 7, 21, 5), "zh-TW");
+    assert.match(text, /12\/7/);
+    assert.match(text, /21:05/);
   });
 });

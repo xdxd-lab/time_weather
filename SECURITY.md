@@ -19,4 +19,5 @@
 - **輸出編碼**：API 與使用者資料一律以 `textContent` 寫入畫面；`innerHTML` 只用於程式內的常數。
 - **輸入驗證**：API 回應與 localStorage 中的資料都在使用前驗證，不合格的資料會被捨棄。
 - **隱私**：座標四捨五入至約 1 公里後才送出；不儲存裝置位置；不使用 Cookie 或追蹤程式。
+- **本機儲存**：localStorage 只存兩項：單位與手動搜尋的城市（`time-weather:preferences:v1`），以及該城市最近一次預報（`time-weather:forecast:v1`，不含 API 回傳的網格座標，超過 6 小時不顯示，讀回時重新驗證）。裝置定位與預設地點的座標、地名與預報都不寫入。
 - **供應鏈**：沒有執行期相依套件；開發工具以 lockfile 鎖定版本，GitHub Actions 以 commit SHA 釘選，並由 Dependabot 每月檢查更新。

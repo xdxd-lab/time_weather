@@ -7,7 +7,7 @@
 
 import {
   MIN_QUERY_LENGTH,
-  describePlaceRegion,
+  describeSearchResults,
   normalizeQuery,
 } from "../api/geocoding.js";
 import { isAbortError } from "../api/http.js";
@@ -40,6 +40,8 @@ export class PlaceSearch {
     this.debounceTimer = undefined;
     /** @type {{ query: string, controller: AbortController } | null} */
     this.request = null;
+    /** When an input method last committed text; see handleSubmit. */
+    this.composedAt = -Infinity;
 
     const { form, input, panel, list } = options;
     input.addEventListener("input", (event) => {
@@ -47,7 +49,10 @@ export class PlaceSearch {
       if (event instanceof InputEvent && event.isComposing) return;
       this.scheduleSearch();
     });
-    input.addEventListener("compositionend", () => this.scheduleSearch());
+    input.addEventListener("compositionend", () => {
+      this.composedAt = performance.now();
+      this.scheduleSearch();
+    });
     input.addEventListener("keydown", (event) => this.handleKeydown(event));
     input.addEventListener("blur", () => this.close());
     form.addEventListener("submit", (event) => {
@@ -133,6 +138,7 @@ export class PlaceSearch {
   setResults(places, query) {
     this.results = places;
     this.resultsQuery = query;
+    const regions = describeSearchResults(places);
     const items = places.map((place, index) => {
       const item = createElement("li", "search-option");
       item.id = `search-option-${index}`;
@@ -141,11 +147,7 @@ export class PlaceSearch {
       item.setAttribute("aria-selected", "false");
       item.append(
         createElement("span", "search-option-name", place.name),
-        createElement(
-          "span",
-          "search-option-region",
-          describePlaceRegion(place),
-        ),
+        createElement("span", "search-option-region", regions[index]),
       );
       return item;
     });
@@ -205,6 +207,9 @@ export class PlaceSearch {
   }
 
   handleSubmit() {
+    // Safari ends composition before the Enter that committed it submits the
+    // form; that Enter only confirmed the text, so do not pick a result.
+    if (performance.now() - this.composedAt < 50) return;
     const query = normalizeQuery(this.options.input.value);
     const hasFreshResults =
       this.results.length > 0 && query === this.resultsQuery;
