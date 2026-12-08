@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-09
+
 ### 修正
 
 - 第一次開啟時若未回應定位詢問，約 1.5 秒後先暫時顯示台北並說明「暫時顯示台北，等待定位」，不再空等到逾時（Firefox 約 29 秒）；取得位置後自動切換，期間手動選的城市不會被覆蓋。已允許定位時不會先閃過台北。
@@ -97,7 +99,8 @@
 - 新增嚴格的 Content Security Policy，移除所有行內腳本與樣式。
 - 送出的座標四捨五入至約 1 公里；不儲存裝置位置。
 
-[Unreleased]: https://github.com/xdxd-lab/time_weather/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/xdxd-lab/time_weather/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/xdxd-lab/time_weather/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/xdxd-lab/time_weather/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/xdxd-lab/time_weather/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/xdxd-lab/time_weather/compare/v1.0.0...v1.1.0
