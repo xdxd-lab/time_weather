@@ -325,9 +325,22 @@ export class WeatherView {
 
   /** Clears weather values after a failure with no data to fall back on. */
   renderUnavailable() {
+    this.clearWeather(t("weather.unavailable"), t("forecast.unavailable"));
+  }
+
+  /** Clears the previous place's values while the new forecast loads. */
+  renderPending() {
+    this.clearWeather(t("weather.loading"), t("forecast.loading"));
+  }
+
+  /**
+   * @param {string} condition
+   * @param {string} listMessage
+   */
+  clearWeather(condition, listMessage) {
     this.hourlyTrend.hidden = true;
     this.conditionIcon.replaceChildren();
-    setText(this.conditionText, t("weather.unavailable"));
+    setText(this.conditionText, condition);
     setText(this.temperature, `${PLACEHOLDER}°`);
     setText(this.temperatureRange, "");
     for (const node of [
@@ -344,7 +357,7 @@ export class WeatherView {
     }
     for (const list of [this.hourlyList, this.dailyList]) {
       list.replaceChildren(
-        createElement("li", "list-placeholder", t("forecast.unavailable")),
+        createElement("li", "list-placeholder", listMessage),
       );
     }
     document.title = t("document.titleDefault");

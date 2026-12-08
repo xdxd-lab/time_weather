@@ -80,6 +80,10 @@ export class App {
     /** Extra context for the status line, e.g. why the fallback is shown. */
     /** @type {string | null} */
     this.notice = null;
+    /** Consecutive failed refreshes, for backing off automatic retries. */
+    this.failures = 0;
+    /** Epoch ms of the last failed refresh; 0 = none. */
+    this.failedAt = 0;
     /** Increments on every place change so stale async work can bail out. */
     this.selection = 0;
     this.busy = false;
@@ -135,11 +139,15 @@ export class App {
       onSelect: (place) => {
         this.updatePreferences({ place });
         void this.showPlace(place);
+        // Keyboard and screen-reader users land on the new place, not <body>.
+        view.placeName.focus();
       },
     });
 
     window.addEventListener("online", () => {
-      void this.refreshForeground();
+      // A request started while offline is doomed; refresh() replaces it.
+      if (this.busy && this.request) void this.refresh({ background: true });
+      else void this.refreshForeground();
     });
     void getLocationPermission().then((permission) => {
       permission?.addEventListener("change", () => {
@@ -164,6 +172,7 @@ export class App {
       if (currentMinute !== minute) {
         minute = currentMinute;
         this.updateZoneLabel(now);
+        this.catchUp(now);
       }
       this.view.renderClock(now, this.clockZone);
       // Re-align to the next whole second so the display never drifts.
@@ -184,7 +193,8 @@ export class App {
     setInterval(() => {
       if (
         document.visibilityState === "visible" &&
-        this.isOlderThan(refreshIntervalMs)
+        this.isOlderThan(refreshIntervalMs) &&
+        this.isRetryDue()
       ) {
         void this.refresh({ background: true });
       }
@@ -235,6 +245,19 @@ export class App {
     if (this.isOlderThan(ageMs)) void this.refresh({ background: true });
   }
 
+  /**
+   * After failures, wait 1, 2, 4… minutes (capped at the refresh interval)
+   * before the automatic loop tries again, instead of every minute.
+   */
+  isRetryDue() {
+    if (this.failures === 0) return true;
+    const backoff = Math.min(
+      REFRESH_CHECK_MS * 2 ** (this.failures - 1),
+      this.config.refreshIntervalMs,
+    );
+    return Date.now() - this.failedAt >= backoff;
+  }
+
   /** @param {number} ageMs */
   isOlderThan(ageMs) {
     return (
@@ -268,8 +291,10 @@ export class App {
     const controller = new AbortController();
     this.positionRequest = controller;
     this.place = null;
+    this.forecast = null;
     this.updatePreferences({ place: null });
     this.view.renderLocating();
+    this.view.renderPending();
     this.setBusy(true);
     this.view.renderStatus(t("status.locating"));
 
@@ -320,7 +345,7 @@ export class App {
     this.fetchedAt = 0;
     this.view.renderPlace(place);
     if (place.timezone) this.setClockZone(place.timezone, null);
-    this.showCachedForecast(place);
+    if (!this.showCachedForecast(place)) this.view.renderPending();
     await this.refresh();
   }
 
@@ -397,6 +422,25 @@ export class App {
   }
 
   /**
+   * Moves the displayed forecast forward when the location's hour changes,
+   * so "now" and "today" stay true between refreshes. A new local day also
+   * triggers a refresh, because today's high/low and sunrise have changed.
+   * @param {Date} now
+   */
+  catchUp(now) {
+    const forecast = this.forecast;
+    const place = this.place;
+    if (!forecast || !place) return;
+    const caught = catchUpForecast(forecast, now.getTime());
+    if (!caught || caught.hourly[0].time === forecast.hourly[0].time) return;
+    this.forecast = caught;
+    this.view.renderForecast(caught, place);
+    if (caught.daily[0].date !== forecast.daily[0].date && !this.busy) {
+      void this.refresh({ background: true });
+    }
+  }
+
+  /**
    * Recomputes the remote clock's "UTC±H" label for `now`.
    * @param {Date} now
    */
@@ -443,6 +487,7 @@ export class App {
       if (controller !== this.request) return;
       this.forecast = forecast;
       this.fetchedAt = Date.now();
+      this.failures = 0;
       this.setClockZone(forecast.timezone, forecast.utcOffsetSeconds);
       this.view.renderForecast(forecast, place);
       this.view.renderStatus(this.statusMessage());
@@ -450,6 +495,14 @@ export class App {
     } catch (error) {
       if (isAbortError(error) || controller !== this.request) return;
       console.error("[time-weather] Forecast request failed:", error);
+      this.failures += 1;
+      this.failedAt = Date.now();
+      // Keep the unit buttons truthful: the data on screen is still in the
+      // old units, so switch the selection back.
+      if (this.forecast && this.forecast.units !== this.preferences.units) {
+        this.updatePreferences({ units: this.forecast.units });
+        this.view.renderUnits(this.forecast.units);
+      }
       const parts = [describeError(error)];
       if (this.forecast) {
         parts.push(t("status.stale", { time: this.staleTime() }));

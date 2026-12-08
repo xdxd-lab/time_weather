@@ -181,6 +181,8 @@ test("supports keyboard selection and Escape", async ({ page }) => {
   // Selecting clears the query and blurs the input (closes touch keyboards).
   await expect(input).toHaveValue("");
   await expect(input).not.toBeFocused();
+  // Focus moves to the new place instead of being lost to <body>.
+  await expect(page.locator("#place-name")).toBeFocused();
 });
 
 test("clears the query with a second Escape", async ({ page }) => {
@@ -426,4 +428,66 @@ test("never caches the device position or the default place", async ({
   expect(stored).not.toContain(FORECAST_CACHE);
   expect(stored).not.toContain("35.6");
   expect(stored).not.toContain("目前位置");
+});
+
+test("clears the previous place's numbers while a new one loads", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  /** @type {() => void} */
+  let release = () => {};
+  const held = new Promise((resolve) => {
+    release = () => resolve(undefined);
+  });
+  await page.route(FORECAST, async (route) => {
+    await held;
+    await route.fulfill({ json: forecastResponse(TOKYO_ZONE) });
+  });
+  await searchTokyo(page);
+  await page.getByRole("option", { name: /東京/ }).click();
+
+  await expect(page.locator("#place-name")).toHaveText("東京");
+  await expect(page.locator("#temperature")).toHaveText("--°");
+  await expect(page.locator("#condition-text")).toHaveText("讀取天氣中…");
+  await expect(page.locator("#hourly-list > li.hour")).toHaveCount(0);
+  release();
+  await expectForecastRendered(page);
+});
+
+test("switches the unit back when the new units fail to load", async ({
+  page,
+  api,
+}) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  api.allowConsoleError(/status of 400|Forecast request failed/);
+  await page.route(FORECAST, (route) =>
+    route.fulfill({ status: 400, json: { error: true, reason: "bad" } }),
+  );
+  await page.locator("#units-imperial").click();
+
+  await expect(page.locator("#status")).toHaveAttribute("data-tone", "error");
+  await expect(page.locator("#units-metric")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator("#detail-feels")).toContainText("°C");
+});
+
+test("moves the hourly strip forward when the hour changes", async ({
+  page,
+}) => {
+  // Fixture "now" is 10:45 in Taipei; the next hour starts at 03:00 UTC.
+  await page.clock.install({ time: new Date("2026-11-19T02:50:00Z") });
+  await page.goto("./");
+  await expectForecastRendered(page);
+  const second = page.locator("#hourly-list > li.hour .hour-time").nth(1);
+  await expect(second).toHaveText("11:00");
+
+  await page.clock.runFor(11 * 60_000);
+  await expect(second).toHaveText("12:00");
+  await expect(
+    page.locator("#hourly-list > li.hour .hour-time").first(),
+  ).toHaveText("現在");
 });
