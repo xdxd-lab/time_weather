@@ -711,3 +711,36 @@ test("keeps the layout still when the fallback's data arrives at 320 px", async 
   await expect(page.locator("#status")).toContainText("最後更新");
   expect((await card.boundingBox())?.y).toBe(before?.y);
 });
+
+for (const width of [360, 1280]) {
+  test(`never breaks inside a weekday or wind direction at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("./");
+    await expectForecastRendered(page);
+    const lineCounts = await page.evaluate(() => {
+      /** @param {Node} node @param {number} start @param {number} end */
+      const lines = (node, start, end) => {
+        const range = document.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, end);
+        const tops = [...range.getClientRects()].map((r) => Math.round(r.top));
+        return new Set(tops).size;
+      };
+      // Some engines name weekdays "星期四" instead of "週四".
+      const day = /** @type {Element} */ (
+        document.querySelectorAll(".day-name")[2]
+      );
+      const dayText = /** @type {Text} */ (day.firstChild);
+      dayText.textContent = "星期四";
+      const wind = /** @type {HTMLElement} */ (
+        document.getElementById("detail-wind")
+      );
+      wind.textContent = "120 km/h 東北風";
+      const windText = /** @type {Text} */ (wind.firstChild);
+      return [lines(dayText, 0, 3), lines(windText, 9, 12)];
+    });
+    expect(lineCounts).toEqual([1, 1]);
+  });
+}
