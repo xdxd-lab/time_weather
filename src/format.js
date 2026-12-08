@@ -25,11 +25,26 @@ function isNumber(value) {
 }
 
 /**
- * Rounds to an integer, avoiding the "-0" that Math.round(-0.4) produces.
+ * Rounds half away from zero to `digits` decimals, as people (and weather
+ * services) expect: 2.5 → 3 and −2.5 → −3, where Math.round gives −2. Shifting
+ * by decimal exponent instead of multiplying avoids binary artefacts, so 1.005
+ * rounds to 1.01 and 0.15 to 0.2. Never returns −0.
  * @param {number} value
+ * @param {number} [digits]
  */
+export function roundHalfAwayFromZero(value, digits = 0) {
+  const magnitude = Math.abs(value);
+  // Exponent shifting needs plain decimal notation; values that print in
+  // exponent form (below 1e-6 or above 1e21) have no such artefacts anyway.
+  const rounded = String(magnitude).includes("e")
+    ? Math.round(magnitude * 10 ** digits) / 10 ** digits
+    : Number(`${Math.round(Number(`${magnitude}e${digits}`))}e-${digits}`);
+  return Math.sign(value) * rounded || 0;
+}
+
+/** @param {number} value */
 function roundInteger(value) {
-  return Math.round(value) || 0;
+  return roundHalfAwayFromZero(value);
 }
 
 /**
@@ -62,12 +77,18 @@ export function formatWindSpeed(value, units) {
 export function formatPrecipitation(value, units) {
   if (!isNumber(value)) return PLACEHOLDER;
   const digits = units === "imperial" ? 2 : 1;
-  return `${value.toFixed(digits)} ${UNIT_LABELS[units].rain}`;
+  // Precipitation cannot be negative; clamp model noise so "-0.0" never shows.
+  const amount = roundHalfAwayFromZero(Math.max(value, 0), digits);
+  return `${amount.toFixed(digits)} ${UNIT_LABELS[units].rain}`;
 }
 
-/** @param {number | null | undefined} value */
+/**
+ * Humidity and precipitation chance, clamped to 0–100%.
+ * @param {number | null | undefined} value
+ */
 export function formatPercent(value) {
-  return isNumber(value) ? `${roundInteger(value)}%` : PLACEHOLDER;
+  if (!isNumber(value)) return PLACEHOLDER;
+  return `${roundInteger(Math.min(Math.max(value, 0), 100))}%`;
 }
 
 /** @param {number | null | undefined} value Pressure in hPa. */
