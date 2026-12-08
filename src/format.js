@@ -96,15 +96,16 @@ export function formatPressure(value) {
   return isNumber(value) ? `${roundInteger(value)} hPa` : PLACEHOLDER;
 }
 
+/** @type {ReadonlyArray<MessageKey>} */
 const COMPASS_POINTS = Object.freeze([
-  "北",
-  "東北",
-  "東",
-  "東南",
-  "南",
-  "西南",
-  "西",
-  "西北",
+  "compass.n",
+  "compass.ne",
+  "compass.e",
+  "compass.se",
+  "compass.s",
+  "compass.sw",
+  "compass.w",
+  "compass.nw",
 ]);
 
 /**
@@ -113,7 +114,7 @@ const COMPASS_POINTS = Object.freeze([
  */
 export function compassPoint(degrees) {
   const normalized = ((degrees % 360) + 360) % 360;
-  return COMPASS_POINTS[Math.round(normalized / 45) % 8];
+  return t(COMPASS_POINTS[Math.round(normalized / 45) % 8]);
 }
 
 /**
