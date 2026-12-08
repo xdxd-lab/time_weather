@@ -78,4 +78,26 @@ describe("index.html", () => {
       );
     }
   });
+
+  it("preloads exactly the modules main.js imports", async () => {
+    /** @type {Set<string>} */
+    const graph = new Set();
+    /** @param {string} path Relative to the repository root. */
+    const visit = async (path) => {
+      if (graph.has(path)) return;
+      graph.add(path);
+      const source = await read(`../${path}`);
+      for (const [, specifier] of source.matchAll(
+        /^(?:import|export)\b[^;]*?\bfrom\s+"(\.[^"]+)"/gm,
+      )) {
+        await visit(new URL(specifier, `file:///${path}`).pathname.slice(1));
+      }
+    };
+    await visit("src/main.js");
+    graph.delete("src/main.js");
+    const preloaded = [
+      ...html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g),
+    ].map((match) => match[1]);
+    assert.deepEqual(preloaded.toSorted(), [...graph].toSorted());
+  });
 });
