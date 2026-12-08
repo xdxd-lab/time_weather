@@ -480,6 +480,7 @@ test("switches the unit back when the new units fail to load", async ({
 
 test("moves the hourly strip forward when the hour changes", async ({
   page,
+  api,
 }) => {
   // Fixture "now" is 10:45 in Taipei; the next hour starts at 03:00 UTC.
   await page.clock.install({ time: new Date("2026-11-19T02:50:00Z") });
@@ -487,17 +488,28 @@ test("moves the hourly strip forward when the hour changes", async ({
   await expectForecastRendered(page);
   const second = page.locator("#hourly-list > li.hour .hour-time").nth(1);
   await expect(second).toHaveText("11:00");
-
   await expect(page.locator("#condition-text")).not.toContainText("推估");
+
+  // The service is down when the hour changes.
+  api.allowConsoleError(/status of 400|Forecast request failed/);
+  await page.route(FORECAST, (route) => {
+    api.forecastRequests.push(new URL(route.request().url()));
+    return route.fulfill({ status: 400, json: { error: true, reason: "x" } });
+  });
+  const before = api.forecastRequests.length;
   await page.clock.runFor(11 * 60_000);
   await expect(second).toHaveText("12:00");
-  // "Now" is now a forecast, marked as such, with no stale observations.
-  await expect(page.locator("#condition-text")).toContainText("（預報推估）");
-  await expect(page.locator("#detail-humidity")).toHaveText("--");
-  await expect(page.locator("#status")).toContainText("目前顯示");
   await expect(
     page.locator("#hourly-list > li.hour .hour-time").first(),
   ).toHaveText("現在");
+  // "Now" is a forecast, marked as such, with no stale observations...
+  await expect(page.locator("#condition-text")).toContainText("（預報推估）");
+  await expect(page.locator("#detail-humidity")).toHaveText("--");
+  // ...and the app tried to replace it with real data, keeping the error.
+  expect(api.forecastRequests.length).toBeGreaterThan(before);
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-tone", "error");
+  await expect(status).toContainText("目前顯示");
 });
 
 test("ignores the Enter that commits an input method's text", async ({

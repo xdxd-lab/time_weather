@@ -357,6 +357,30 @@ export function formatDeviceDateTime(moment, locale) {
   }).format(moment);
 }
 
+/** @type {Intl.DateTimeFormatOptions} */
+const LOCAL_HOUR_PARTS = {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  hourCycle: "h23",
+};
+
+/**
+ * The wall-clock hour in a time zone as "YYYY-MM-DDTHH", the same shape as
+ * the API's local timestamps. Follows DST, unlike a fixed UTC offset.
+ * @param {number} nowMs
+ * @param {string} timeZone A valid IANA zone.
+ */
+export function localDateHour(nowMs, timeZone) {
+  const parts = Object.fromEntries(
+    dateTimeFormatter("en-US", { ...LOCAL_HOUR_PARTS, timeZone })
+      .formatToParts(nowMs)
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}`;
+}
+
 /**
  * The current UTC offset of a time zone, e.g. "UTC+9" or "UTC−3:30". Unlike
  * a fixed offset from the API, this follows daylight-saving changes.

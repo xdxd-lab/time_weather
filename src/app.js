@@ -59,6 +59,9 @@ const GEO_MESSAGES = Object.freeze({
 /** How often the auto-refresh loop checks whether data is due. */
 const REFRESH_CHECK_MS = 60_000;
 
+/** Data younger than this is not refetched just because the hour changed. */
+const MIN_CATCH_UP_REFRESH_AGE_MS = 5 * 60_000;
+
 export class App {
   /** @param {AppConfig} [config] */
   constructor(config = APP_CONFIG) {
@@ -435,11 +438,15 @@ export class App {
     if (!caught || caught.hourly[0].time === forecast.hourly[0].time) return;
     this.forecast = caught;
     this.view.renderForecast(caught, place);
-    // Say how old the underlying data is while it stands in for "now".
-    if (!this.busy && caught.current.estimated) {
-      this.view.renderStatus(t("status.stale", { time: this.staleTime() }));
-    }
-    if (caught.daily[0].date !== forecast.daily[0].date && !this.busy) {
+    // An estimate should be short-lived: fetch real observations, unless the
+    // data is brand new (the API may lag the hour) or retries are backing off.
+    const newDay = caught.daily[0].date !== forecast.daily[0].date;
+    if (
+      (newDay || caught.current.estimated) &&
+      !this.busy &&
+      Date.now() - this.fetchedAt >= MIN_CATCH_UP_REFRESH_AGE_MS &&
+      this.isRetryDue()
+    ) {
       void this.refresh({ background: true });
     }
   }

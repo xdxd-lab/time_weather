@@ -4,6 +4,7 @@
  * @see https://open-meteo.com/en/docs
  */
 
+import { isValidTimeZone, localDateHour } from "../format.js";
 import { fetchJson } from "./http.js";
 import {
   optionalNumber,
@@ -282,16 +283,20 @@ export function cacheableForecastData(data) {
 
 /**
  * Drops hours and days that are already in the past at `nowMs`, so a cached
- * forecast can be shown later. Uses the response's UTC offset to find the
- * location's current hour.
+ * forecast can be shown later. The location's current hour comes from its
+ * time zone, or from the response's UTC offset if the zone is unknown.
  * @param {Forecast} forecast
  * @param {number} nowMs
  * @returns {Forecast | null} null when no upcoming hour or day remains.
  */
 export function catchUpForecast(forecast, nowMs) {
-  const localHour = new Date(nowMs + forecast.utcOffsetSeconds * 1000)
-    .toISOString()
-    .slice(0, 13);
+  // Prefer the zone's real current offset: the response's fixed offset is
+  // wrong after a DST change that happened since it was fetched.
+  const localHour = isValidTimeZone(forecast.timezone)
+    ? localDateHour(nowMs, forecast.timezone)
+    : new Date(nowMs + forecast.utcOffsetSeconds * 1000)
+        .toISOString()
+        .slice(0, 13);
   const today = localHour.slice(0, 10);
   const hourly = forecast.hourly.filter(
     (slot) => slot.time.slice(0, 13) >= localHour,
