@@ -228,6 +228,7 @@ test("explains a failed forecast request", async ({ page, api }) => {
   const status = page.locator("#status");
   await expect(status).toHaveAttribute("data-tone", "error");
   await expect(status).toContainText("HTTP 503");
+  await expect(status).toContainText("可點「更新天氣」重試");
   await expect(page.locator("#refresh-button")).toBeEnabled();
 });
 

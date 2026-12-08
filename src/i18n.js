@@ -15,6 +15,7 @@ const MESSAGES = Object.freeze({
   "status.updated": "最後更新 {time}",
   "status.stale": "目前顯示 {time} 的資料",
   "status.offline": "目前離線，恢復連線後會自動更新",
+  "status.retry": "可點「更新天氣」重試",
   "geo.denied":
     "未取得定位權限，改為顯示{name}。請確認瀏覽器的網站定位權限與手機的定位服務，再點「使用目前位置」。",
   "geo.insecure": "定位需要 HTTPS 安全網頁，改為顯示{name}",

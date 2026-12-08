@@ -456,6 +456,7 @@ export class App {
       } else {
         this.view.renderUnavailable();
       }
+      if (navigator.onLine !== false) parts.push(t("status.retry"));
       this.view.renderStatus(parts.join("・"), "error");
     } finally {
       if (controller === this.request) {
