@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  describeSearchResults,
   buildSearchUrl,
   cleanLabel,
   describePlaceRegion,
@@ -93,5 +94,59 @@ describe("describePlaceRegion", () => {
       "Singapore",
     );
     assert.equal(describePlaceRegion({}), "");
+  });
+});
+
+describe("describeSearchResults", () => {
+  it("adds coordinates only to places that would read the same", () => {
+    /** @type {import("../src/types.js").Place[]} */
+    const places = [
+      {
+        id: "a",
+        name: "Springfield",
+        region: "Illinois",
+        country: "US",
+        latitude: 39.80172,
+        longitude: -89.64371,
+        source: "search",
+      },
+      {
+        id: "b",
+        name: "Springfield",
+        country: "US",
+        latitude: 37.21533,
+        longitude: -93.29824,
+        source: "search",
+      },
+      {
+        id: "c",
+        name: "Springfield",
+        country: "US",
+        latitude: 42.10148,
+        longitude: -72.58981,
+        source: "search",
+      },
+      {
+        id: "d",
+        name: "Portland",
+        latitude: 45.52,
+        longitude: -122.68,
+        source: "search",
+      },
+      {
+        id: "e",
+        name: "Portland",
+        latitude: 43.66,
+        longitude: -70.26,
+        source: "search",
+      },
+    ];
+    assert.deepEqual(describeSearchResults(places), [
+      "Illinois・US",
+      "US・37.22, -93.30",
+      "US・42.10, -72.59",
+      "45.52, -122.68",
+      "43.66, -70.26",
+    ]);
   });
 });

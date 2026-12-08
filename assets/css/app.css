@@ -869,6 +869,11 @@ body[data-daylight="night"] .hero {
 .search-option-name {
   font-weight: 700;
 }
+.search-option-name,
+.search-option-region {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .search-option-region,
 .search-message {
   font-size: 13px;

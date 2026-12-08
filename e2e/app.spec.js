@@ -491,3 +491,23 @@ test("moves the hourly strip forward when the hour changes", async ({
     page.locator("#hourly-list > li.hour .hour-time").first(),
   ).toHaveText("現在");
 });
+
+test("ignores the Enter that commits an input method's text", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  await searchTokyo(page);
+  // Safari order: compositionend, then the same Enter submits the form.
+  await page.locator("#search-input").evaluate((input) => {
+    input.dispatchEvent(new CompositionEvent("compositionend", { data: "" }));
+    input.form?.requestSubmit();
+  });
+  await expect(page.locator("#search-panel")).toBeVisible();
+  await expect(page.locator("#place-name")).toHaveText("台北（預設）");
+
+  // A deliberate Enter afterwards still selects.
+  await page.waitForTimeout(100);
+  await page.locator("#search-input").press("Enter");
+  await expect(page.locator("#place-name")).toHaveText("東京");
+});
