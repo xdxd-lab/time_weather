@@ -330,20 +330,27 @@ export class WeatherView {
 
   /** Clears weather values after a failure with no data to fall back on. */
   renderUnavailable() {
-    this.clearWeather(t("weather.unavailable"), t("forecast.unavailable"));
+    this.clearWeather(false);
   }
 
   /** Clears the previous place's values while the new forecast loads. */
   renderPending() {
-    this.clearWeather(t("weather.loading"), t("forecast.loading"));
+    this.clearWeather(true);
   }
 
   /**
-   * @param {string} condition
-   * @param {string} listMessage
+   * @param {boolean} loading Whether new data is on its way (vs. failed).
    */
-  clearWeather(condition, listMessage) {
-    this.hourlyTrend.hidden = true;
+  clearWeather(loading) {
+    const condition = t(loading ? "weather.loading" : "weather.unavailable");
+    const listMessage = t(
+      loading ? "forecast.loading" : "forecast.unavailable",
+    );
+    // While loading, keep the empty trend frame so nothing below shifts.
+    this.hourlyTrend.hidden = !loading;
+    this.hourlyTrendArea.setAttribute("d", "");
+    this.hourlyTrendLine.setAttribute("d", "");
+    setText(this.hourlyTrendRange, "");
     this.conditionIcon.replaceChildren();
     setText(this.conditionText, condition);
     setText(this.temperature, `${PLACEHOLDER}°`);

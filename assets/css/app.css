@@ -432,9 +432,12 @@ body[data-daylight="night"] .hero {
   font-weight: 700;
 }
 .temperature-range {
+  /* Reserve the line before data arrives so the cards below do not shift. */
+  min-height: 1.4em;
   margin-top: 2px;
   color: var(--hero-ink);
   font-size: 12px;
+  line-height: 1.4;
 }
 .clock-panel {
   display: flex;
@@ -603,6 +606,9 @@ body[data-daylight="night"] .hero {
 /* A lone status message spans the strip instead of one narrow hour column. */
 .hourly:has(> .list-placeholder) {
   grid-auto-columns: 100%;
+  /* Hold an hour card's height while loading, so content below stays put. */
+  min-height: 140px;
+  align-items: center;
 }
 .hour {
   display: grid;
