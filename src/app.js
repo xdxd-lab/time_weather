@@ -105,7 +105,7 @@ export class App {
     if (this.preferences.place) {
       void this.showPlace(this.preferences.place);
     } else {
-      void this.locate();
+      void this.locate({ showFallbackWhileWaiting: true });
     }
   }
 
@@ -113,8 +113,13 @@ export class App {
     const { view, config } = this;
     view.refreshButton.addEventListener("click", () => {
       if (this.busy) return;
-      if (this.place?.source === "search") void this.refresh();
-      else void this.locate();
+      // While a position is pending, refresh what is shown (the temporary
+      // default) instead of restarting the browser's permission prompt.
+      if (this.place?.source === "search" || this.positionRequest) {
+        void this.refresh();
+      } else {
+        void this.locate();
+      }
     });
     view.locateButton.addEventListener("click", () => void this.locate());
     for (const button of view.unitButtons) {
@@ -285,8 +290,11 @@ export class App {
   /**
    * Shows the device's position, or the default place if it is unavailable.
    * Forgets any saved place, because the user chose "my location".
+   * @param {{ showFallbackWhileWaiting?: boolean }} [options] On first visit,
+   *   show the default place if the position takes a while (e.g. the
+   *   permission prompt is ignored), then switch when it arrives.
    */
-  async locate() {
+  async locate(options = {}) {
     const selection = ++this.selection;
     this.request?.abort();
     this.request = null;
@@ -300,6 +308,23 @@ export class App {
     this.view.renderPending();
     this.setBusy(true);
     this.view.renderStatus(t("status.locating"));
+    /** @type {number | undefined} */
+    let fallbackTimer;
+    if (options.showFallbackWhileWaiting) {
+      void getLocationPermission().then((permission) => {
+        // A granted permission answers quickly; don't flash the default.
+        if (
+          permission?.state === "granted" ||
+          this.positionRequest !== controller
+        ) {
+          return;
+        }
+        fallbackTimer = window.setTimeout(
+          () => this.showFallbackWhileLocating(controller),
+          this.config.geolocationFallbackDelayMs,
+        );
+      });
+    }
 
     /** @type {Place} */
     let place;
@@ -327,10 +352,37 @@ export class App {
       place = this.config.defaultPlace;
       notice = t(GEO_MESSAGES[kind], { name: place.name });
     }
+    window.clearTimeout(fallbackTimer);
     // The user may have picked a city while we were waiting.
     if (selection !== this.selection) return;
     this.positionRequest = null;
+    if (place === this.place && (this.forecast || this.busy)) {
+      // The default is already on screen; only the explanation changes.
+      this.notice = notice;
+      if (!this.busy) this.view.renderStatus(this.statusMessage());
+      return;
+    }
     await this.showPlace(place, notice);
+  }
+
+  /**
+   * Shows the default place while the device's position is still pending,
+   * without cancelling that request: if it arrives, locate() switches over.
+   * @param {AbortController} controller The pending position request.
+   */
+  showFallbackWhileLocating(controller) {
+    if (this.positionRequest !== controller || controller.signal.aborted) {
+      return;
+    }
+    const place = this.config.defaultPlace;
+    this.place = place;
+    this.notice = t("status.waitingLocation", { name: place.name });
+    this.forecast = null;
+    this.fetchedAt = 0;
+    this.view.renderPlace(place);
+    if (place.timezone) this.setClockZone(place.timezone, null);
+    this.view.renderPending();
+    void this.refresh();
   }
 
   /**
@@ -472,7 +524,8 @@ export class App {
    */
   async refresh(options = {}) {
     const place = this.place;
-    if (!place || this.positionRequest) return;
+    // Only the temporary default can be on screen while a position is pending.
+    if (!place || (this.positionRequest && place.source !== "default")) return;
     this.request?.abort();
     const controller = new AbortController();
     this.request = controller;

@@ -531,3 +531,160 @@ test("ignores the Enter that commits an input method's text", async ({
   await page.locator("#search-input").press("Enter");
   await expect(page.locator("#place-name")).toHaveText("東京");
 });
+
+/**
+ * Replaces geolocation with a prompt nobody answers: requests stay pending
+ * until the test calls `window.answerPosition(latitude, longitude)`.
+ * @param {import("@playwright/test").Page} page
+ */
+async function ignorePermissionPrompt(page) {
+  await page.addInitScript(() => {
+    /** @type {PositionCallback[]} */
+    const pending = [];
+    Geolocation.prototype.getCurrentPosition = (success) => {
+      pending.push(success);
+    };
+    Object.assign(window, {
+      /** @param {number} latitude @param {number} longitude */
+      answerPosition(latitude, longitude) {
+        for (const success of pending.splice(0)) {
+          success(
+            /** @type {GeolocationPosition} */ (
+              /** @type {unknown} */ ({ coords: { latitude, longitude } })
+            ),
+          );
+        }
+      },
+    });
+  });
+}
+
+/**
+ * @param {import("@playwright/test").Page} page
+ * @param {number} latitude
+ * @param {number} longitude
+ */
+async function answerPosition(page, latitude, longitude) {
+  await page.evaluate(
+    ([lat, lon]) =>
+      /** @type {{ answerPosition: (a: number, b: number) => void }} */ (
+        /** @type {unknown} */ (window)
+      ).answerPosition(lat, lon),
+    [latitude, longitude],
+  );
+}
+
+test("shows Taipei while an unanswered location prompt waits", async ({
+  page,
+  api,
+}) => {
+  await ignorePermissionPrompt(page);
+  const started = Date.now();
+  await page.goto("./");
+
+  await expect(page.locator("#place-name")).toHaveText("台北（預設）", {
+    timeout: 3_000,
+  });
+  await expectForecastRendered(page);
+  expect(Date.now() - started).toBeLessThan(3_000);
+  await expect(page.locator("#status")).toContainText("暫時顯示台北，等待定位");
+  expect(api.forecastRequests).toHaveLength(1);
+  const stored = await page.evaluate(() => JSON.stringify(localStorage));
+  expect(stored).not.toContain(FORECAST_CACHE);
+
+  // A late answer switches to the device; focus stays where it was.
+  await answerPosition(page, 35.689487, 139.691711);
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+  await expectForecastRendered(page);
+  await expect(page.locator("#status")).not.toContainText("台北");
+  expect(await page.evaluate(() => document.activeElement?.id ?? "")).toBe("");
+  const params = api.forecastRequests[1].searchParams;
+  expect(params.get("latitude")).toBe("35.69");
+  expect(params.get("longitude")).toBe("139.69");
+  const after = await page.evaluate(() => JSON.stringify(localStorage));
+  expect(after).not.toContain(FORECAST_CACHE);
+  expect(after).not.toContain("35.6");
+});
+
+test("keeps a city chosen while the location prompt waits", async ({
+  page,
+  api,
+}) => {
+  await ignorePermissionPrompt(page);
+  await page.goto("./");
+  await expect(page.locator("#place-name")).toHaveText("台北（預設）");
+  await searchTokyo(page);
+  await page.getByRole("option", { name: /東京/ }).click();
+  await expect(page.locator("#place-name")).toHaveText("東京");
+  await expectForecastRendered(page);
+
+  const requests = api.forecastRequests.length;
+  await answerPosition(page, 22.6273, 120.3014);
+  await page.waitForTimeout(300);
+  await expect(page.locator("#place-name")).toHaveText("東京");
+  expect(api.forecastRequests).toHaveLength(requests);
+});
+
+test("lets a position that arrives first win over Taipei", async ({
+  page,
+  api,
+}) => {
+  await ignorePermissionPrompt(page);
+  await page.goto("./");
+  await expect(page.locator("#place-name")).toHaveText("正在取得位置…");
+  await answerPosition(page, 35.689487, 139.691711);
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+  await expectForecastRendered(page);
+  // Past the fallback delay, Taipei never appears or loads.
+  await page.waitForTimeout(2_000);
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+  expect(
+    api.forecastRequests.map((url) => url.searchParams.get("latitude")),
+  ).toEqual(["35.69"]);
+});
+
+test("ignores Taipei's forecast when the position arrives mid-request", async ({
+  page,
+}) => {
+  await ignorePermissionPrompt(page);
+  /** @type {() => void} */
+  let release = () => {};
+  const held = new Promise((resolve) => {
+    release = () => resolve(undefined);
+  });
+  await page.route(FORECAST, async (route, request) => {
+    const url = new URL(request.url());
+    if (url.searchParams.get("latitude") !== "25.03") return route.fallback();
+    await held;
+    return route.fallback();
+  });
+  await page.goto("./");
+  await expect(page.locator("#place-name")).toHaveText("台北（預設）");
+  await expect(page.locator("#temperature")).toHaveText("--°");
+
+  await answerPosition(page, 35.689487, 139.691711);
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+  await expectForecastRendered(page);
+  const temperature = await page.locator("#temperature").textContent();
+  release();
+  await page.waitForTimeout(300);
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+  await expect(page.locator("#temperature")).toHaveText(temperature ?? "");
+  await expect(page.locator("#status")).not.toContainText("台北");
+});
+
+test("does not flash Taipei when location is already allowed", async ({
+  page,
+  context,
+  api,
+}) => {
+  await context.grantPermissions(["geolocation"]);
+  await ignorePermissionPrompt(page);
+  await page.goto("./");
+  // A slow fix with permission granted: keep waiting for the device.
+  await page.waitForTimeout(2_500);
+  await expect(page.locator("#place-name")).toHaveText("正在取得位置…");
+  expect(api.forecastRequests).toHaveLength(0);
+  await answerPosition(page, 35.689487, 139.691711);
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+});
