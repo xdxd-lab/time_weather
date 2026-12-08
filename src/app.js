@@ -62,6 +62,14 @@ const REFRESH_CHECK_MS = 60_000;
 /** Data younger than this is not refetched just because the hour changed. */
 const MIN_CATCH_UP_REFRESH_AGE_MS = 5 * 60_000;
 
+/**
+ * @param {string} status
+ * @param {string | null} notice
+ */
+function withNotice(status, notice) {
+  return notice ? `${status}\n${notice}` : status;
+}
+
 export class App {
   /** @param {AppConfig} [config] */
   constructor(config = APP_CONFIG) {
@@ -538,10 +546,10 @@ export class App {
       ) {
         parts.unshift(t("status.stale", { time: this.staleTime() }));
       }
-      // Explain a fallback right away; it also keeps the status line's
-      // length (and the hero's height) steady when the data arrives.
-      if (this.notice) parts.push(this.notice);
-      this.view.renderStatus(parts.join("・"));
+      // Explain a fallback right away, on its own line: it then wraps the
+      // same way when "Updated" replaces "Loading", so the hero keeps its
+      // height when the data arrives.
+      this.view.renderStatus(withNotice(parts.join("・"), this.notice));
     }
 
     try {
@@ -603,7 +611,7 @@ export class App {
   statusMessage() {
     const time = formatDeviceTime(this.fetchedAt, this.config.locale);
     const updated = t("status.updated", { time });
-    return this.notice ? `${updated}・${this.notice}` : updated;
+    return withNotice(updated, this.notice);
   }
 
   /** @param {boolean} busy */

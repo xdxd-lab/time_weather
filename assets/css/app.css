@@ -405,8 +405,10 @@ body[data-daylight="night"] .hero {
   color: var(--hero-ink);
   overflow-wrap: anywhere;
 }
-.place-region:empty {
-  display: none;
+.place-region {
+  /* Keep the line while it is empty (locating), so a place's region
+     appearing later does not push the page down. */
+  min-height: 1lh;
 }
 .now-reading {
   display: flex;
@@ -507,6 +509,7 @@ body[data-daylight="night"] .hero {
   color: var(--hero-ink);
   font-size: 12px;
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 .status[data-tone="error"] {
   color: #ffd5cb;

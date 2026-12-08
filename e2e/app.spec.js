@@ -688,3 +688,26 @@ test("does not flash Taipei when location is already allowed", async ({
   await answerPosition(page, 35.689487, 139.691711);
   await expect(page.locator("#place-name")).toHaveText("目前位置");
 });
+
+test("keeps the layout still when the fallback's data arrives at 320 px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  /** @type {() => void} */
+  let release = () => {};
+  const held = new Promise((resolve) => {
+    release = () => resolve(undefined);
+  });
+  await page.route(FORECAST, async (route) => {
+    await held;
+    return route.fallback();
+  });
+  await page.goto("./");
+  await expect(page.locator("#status")).toContainText("改為顯示台北");
+  const card = page.locator(".hourly-card");
+  const before = await card.boundingBox();
+  release();
+  await expectForecastRendered(page);
+  await expect(page.locator("#status")).toContainText("最後更新");
+  expect((await card.boundingBox())?.y).toBe(before?.y);
+});
