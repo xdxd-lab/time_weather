@@ -404,6 +404,9 @@ test("shows a searched city's last forecast when the API fails", async ({
   const status = page.locator("#status");
   await expect(status).toHaveAttribute("data-tone", "error");
   await expect(status).toContainText("目前顯示");
+  // An hour later, "now" comes from the cached hourly forecast.
+  await expect(page.locator("#condition-text")).toContainText("（預報推估）");
+  await expect(page.locator("#detail-wind")).toHaveText("--");
 });
 
 test("never caches the device position or the default place", async ({
@@ -485,8 +488,13 @@ test("moves the hourly strip forward when the hour changes", async ({
   const second = page.locator("#hourly-list > li.hour .hour-time").nth(1);
   await expect(second).toHaveText("11:00");
 
+  await expect(page.locator("#condition-text")).not.toContainText("推估");
   await page.clock.runFor(11 * 60_000);
   await expect(second).toHaveText("12:00");
+  // "Now" is now a forecast, marked as such, with no stale observations.
+  await expect(page.locator("#condition-text")).toContainText("（預報推估）");
+  await expect(page.locator("#detail-humidity")).toHaveText("--");
+  await expect(page.locator("#status")).toContainText("目前顯示");
   await expect(
     page.locator("#hourly-list > li.hour .hour-time").first(),
   ).toHaveText("現在");

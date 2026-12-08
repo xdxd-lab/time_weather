@@ -30,6 +30,7 @@ const MESSAGES = Object.freeze({
   "forecast.unavailable": "暫時沒有預報資料",
   "weather.unavailable": "無法取得天氣",
   "weather.loading": "讀取天氣中…",
+  "weather.estimated": "{condition}（預報推估）",
   "forecast.loading": "載入中…",
   "weather.range": "最高 {max}・最低 {min}",
   "weather.windFrom": "{direction}風",

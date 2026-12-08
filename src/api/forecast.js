@@ -308,8 +308,9 @@ export function catchUpForecast(forecast, nowMs) {
 
 /**
  * Once the current hour has passed, the hourly forecast for the new hour is
- * a better "now" than an old observation. Values the hourly series lacks
- * (humidity, wind, …) are kept; the status line shows the data's age.
+ * a better "now" than an old observation. The result is marked `estimated`,
+ * and values the hourly series lacks (humidity, wind, …) become unknown
+ * rather than showing an outdated observation as if it were current.
  * @param {CurrentWeather} current
  * @param {HourlySlot} slot The first upcoming hour.
  * @returns {CurrentWeather}
@@ -317,11 +318,17 @@ export function catchUpForecast(forecast, nowMs) {
 function advanceCurrent(current, slot) {
   if (slot.time.slice(0, 13) <= current.time.slice(0, 13)) return current;
   return {
-    ...current,
     time: slot.time,
     temperature: slot.temperature ?? current.temperature,
     weatherCode: slot.weatherCode ?? current.weatherCode,
     isDay: slot.isDay,
+    estimated: true,
+    apparentTemperature: null,
+    humidity: null,
+    precipitation: null,
+    windSpeed: null,
+    windDirection: null,
+    pressure: null,
   };
 }
 

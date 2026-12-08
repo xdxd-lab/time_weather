@@ -128,7 +128,12 @@ export class WeatherView {
     this.conditionIcon.replaceChildren(
       createWeatherIcon(current.weatherCode, current.isDay, "condition-glyph"),
     );
-    setText(this.conditionText, weather.label);
+    setText(
+      this.conditionText,
+      current.estimated
+        ? t("weather.estimated", { condition: weather.label })
+        : weather.label,
+    );
     setText(this.temperature, formatTemperature(current.temperature));
     setText(
       this.temperatureRange,

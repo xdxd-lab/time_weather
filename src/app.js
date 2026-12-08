@@ -435,6 +435,10 @@ export class App {
     if (!caught || caught.hourly[0].time === forecast.hourly[0].time) return;
     this.forecast = caught;
     this.view.renderForecast(caught, place);
+    // Say how old the underlying data is while it stands in for "now".
+    if (!this.busy && caught.current.estimated) {
+      this.view.renderStatus(t("status.stale", { time: this.staleTime() }));
+    }
     if (caught.daily[0].date !== forecast.daily[0].date && !this.busy) {
       void this.refresh({ background: true });
     }

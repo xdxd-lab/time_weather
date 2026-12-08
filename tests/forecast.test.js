@@ -193,7 +193,9 @@ describe("forecast caching helpers", () => {
     // "Now" follows the hourly forecast for the new hour.
     assert.equal(caught.current.time, "2026-11-19T13:00");
     assert.equal(caught.current.temperature, caught.hourly[0].temperature);
-    assert.equal(caught.current.humidity, forecast.current.humidity);
+    assert.equal(caught.current.estimated, true);
+    assert.equal(caught.current.humidity, null, "no stale observation");
+    assert.equal(caught.current.windSpeed, null);
   });
 
   it("keeps the observation within its own hour", () => {
