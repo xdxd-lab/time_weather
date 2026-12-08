@@ -471,12 +471,17 @@ export class App {
     this.request = controller;
     this.setBusy(true);
     if (!options.background) {
-      const loading = t("status.loading");
-      this.view.renderStatus(
-        this.forecast && Date.now() - this.fetchedAt >= this.config.staleAfterMs
-          ? `${t("status.stale", { time: this.staleTime() })}・${loading}`
-          : loading,
-      );
+      const parts = [t("status.loading")];
+      if (
+        this.forecast &&
+        Date.now() - this.fetchedAt >= this.config.staleAfterMs
+      ) {
+        parts.unshift(t("status.stale", { time: this.staleTime() }));
+      }
+      // Explain a fallback right away; it also keeps the status line's
+      // length (and the hero's height) steady when the data arrives.
+      if (this.notice) parts.push(this.notice);
+      this.view.renderStatus(parts.join("・"));
     }
 
     try {
