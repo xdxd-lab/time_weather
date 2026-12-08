@@ -100,4 +100,19 @@ describe("index.html", () => {
     ].map((match) => match[1]);
     assert.deepEqual(preloaded.toSorted(), [...graph].toSorted());
   });
+
+  it("ships every icon the manifest and page reference", async () => {
+    const manifest = JSON.parse(await read("../manifest.webmanifest"));
+    const theme = /name="theme-color"\s+content="([^"]+)"/.exec(html)?.[1];
+    assert.equal(manifest.theme_color, theme, "manifest matches the page");
+    assert.ok(
+      manifest.icons.some((icon) => icon.purpose === "maskable"),
+      "has a maskable icon for Android launchers",
+    );
+    const touch = /rel="apple-touch-icon" href="([^"]+)"/.exec(html)?.[1];
+    for (const src of [...manifest.icons.map((icon) => icon.src), touch]) {
+      assert.ok(src, "icon path present");
+      await assert.doesNotReject(read(`../${src}`), `${src} exists`);
+    }
+  });
 });
