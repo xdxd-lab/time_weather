@@ -598,6 +598,10 @@ body[data-daylight="night"] .hero {
 .hourly:focus-visible {
   outline-offset: -1px;
 }
+/* A lone status message spans the strip instead of one narrow hour column. */
+.hourly:has(> .list-placeholder) {
+  grid-auto-columns: 100%;
+}
 .hour {
   display: grid;
   justify-items: center;
