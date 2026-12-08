@@ -190,6 +190,19 @@ describe("forecast caching helpers", () => {
     assert.equal(caught.hourly[0].time, "2026-11-19T13:00");
     assert.equal(caught.hourly.length, forecast.hourly.length - 3);
     assert.equal(caught.daily[0].date, forecast.daily[0].date);
+    // "Now" follows the hourly forecast for the new hour.
+    assert.equal(caught.current.time, "2026-11-19T13:00");
+    assert.equal(caught.current.temperature, caught.hourly[0].temperature);
+    assert.equal(caught.current.humidity, forecast.current.humidity);
+  });
+
+  it("keeps the observation within its own hour", () => {
+    const forecast = parseForecast(forecastResponse(), "metric");
+    const caught = catchUpForecast(
+      forecast,
+      Date.parse("2026-11-19T02:55:00Z"),
+    );
+    assert.equal(caught?.current, forecast.current);
   });
 
   it("gives up when nothing upcoming remains", () => {

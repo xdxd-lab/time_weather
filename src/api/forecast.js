@@ -298,7 +298,31 @@ export function catchUpForecast(forecast, nowMs) {
   );
   const daily = forecast.daily.filter((day) => day.date >= today);
   if (hourly.length === 0 || daily.length === 0) return null;
-  return { ...forecast, hourly, daily };
+  return {
+    ...forecast,
+    current: advanceCurrent(forecast.current, hourly[0]),
+    hourly,
+    daily,
+  };
+}
+
+/**
+ * Once the current hour has passed, the hourly forecast for the new hour is
+ * a better "now" than an old observation. Values the hourly series lacks
+ * (humidity, wind, …) are kept; the status line shows the data's age.
+ * @param {CurrentWeather} current
+ * @param {HourlySlot} slot The first upcoming hour.
+ * @returns {CurrentWeather}
+ */
+function advanceCurrent(current, slot) {
+  if (slot.time.slice(0, 13) <= current.time.slice(0, 13)) return current;
+  return {
+    ...current,
+    time: slot.time,
+    temperature: slot.temperature ?? current.temperature,
+    weatherCode: slot.weatherCode ?? current.weatherCode,
+    isDay: slot.isDay,
+  };
 }
 
 /**
