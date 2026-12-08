@@ -405,8 +405,10 @@ body[data-daylight="night"] .hero {
   color: var(--hero-ink);
   overflow-wrap: anywhere;
 }
-.place-region:empty {
-  display: none;
+.place-region {
+  /* Keep the line while it is empty (locating), so a place's region
+     appearing later does not push the page down. */
+  min-height: 1lh;
 }
 .now-reading {
   display: flex;
@@ -507,6 +509,7 @@ body[data-daylight="night"] .hero {
   color: var(--hero-ink);
   font-size: 12px;
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 .status[data-tone="error"] {
   color: #ffd5cb;
@@ -574,6 +577,8 @@ body[data-daylight="night"] .hero {
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+  /* Wrap "9 km/h 東北風" at the space, never inside "東北風". */
+  word-break: keep-all;
 }
 
 .hero[aria-busy="true"] .temperature {
@@ -715,7 +720,7 @@ body[data-daylight="night"] .hero {
 .day-summary {
   position: relative;
   display: grid;
-  grid-template-columns: 3em 23px 2.85em 2.28em minmax(19px, 1fr) 2.28em 14px;
+  grid-template-columns: 3.2em 23px 2.85em 2.28em minmax(19px, 1fr) 2.28em 14px;
   align-items: center;
   gap: 5px;
   min-height: 49px;
@@ -736,6 +741,8 @@ body[data-daylight="night"] .hero {
   display: grid;
   font-weight: 730;
   line-height: 1.14;
+  /* "星期四" must not split into "星期／四". */
+  white-space: nowrap;
 }
 .day-date {
   margin-top: 3px;
@@ -1079,7 +1086,7 @@ body[data-daylight="night"] .hero {
     max-width: 76%;
   }
   .day-summary {
-    grid-template-columns: 2.85em 20px 2.65em 2.1em minmax(12px, 1fr) 2.1em 11px;
+    grid-template-columns: 3.1em 20px 2.65em 2.1em minmax(12px, 1fr) 2.1em 11px;
     gap: 4px;
     padding-inline: 4px;
     font-size: 13px;
