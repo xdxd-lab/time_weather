@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 
 import {
   buildForecastUrl,
+  cacheableForecastData,
+  catchUpForecast,
   fetchForecast,
   parseForecast,
   roundCoordinate,
@@ -162,5 +164,36 @@ describe("fetchForecast", () => {
     assert.equal(calls.length, 1);
     assert.match(calls[0], /latitude=25\.03&longitude=121\.57/);
     assert.equal(forecast.hourly.length, 12);
+  });
+});
+
+describe("forecast caching helpers", () => {
+  it("keeps only the fields the parser reads", () => {
+    const data = cacheableForecastData(forecastResponse());
+    assert.deepEqual(Object.keys(data).sort(), [
+      "current",
+      "daily",
+      "hourly",
+      "timezone",
+      "timezone_abbreviation",
+      "utc_offset_seconds",
+    ]);
+    assert.ok(!("latitude" in data), "grid coordinates are not stored");
+  });
+
+  it("drops past hours and days for a later visit", () => {
+    const forecast = parseForecast(forecastResponse(), "metric");
+    // Fixture "now" is 2026-11-19T10:45 in UTC+8; move three hours ahead.
+    const later = Date.parse("2026-11-19T05:10:00Z");
+    const caught = catchUpForecast(forecast, later);
+    assert.ok(caught);
+    assert.equal(caught.hourly[0].time, "2026-11-19T13:00");
+    assert.equal(caught.hourly.length, forecast.hourly.length - 3);
+    assert.equal(caught.daily[0].date, forecast.daily[0].date);
+  });
+
+  it("gives up when nothing upcoming remains", () => {
+    const forecast = parseForecast(forecastResponse(), "metric");
+    assert.equal(catchUpForecast(forecast, Date.parse("2027-01-01")), null);
   });
 });

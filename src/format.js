@@ -342,6 +342,21 @@ export function formatDeviceTime(moment, locale) {
 }
 
 /**
+ * "12/7 21:05" on this device, for data from an earlier day.
+ * @param {Date | number} moment
+ * @param {string} locale
+ */
+export function formatDeviceDateTime(moment, locale) {
+  return dateTimeFormatter(locale, {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(moment);
+}
+
+/**
  * The current UTC offset of a time zone, e.g. "UTC+9" or "UTC−3:30". Unlike
  * a fixed offset from the API, this follows daylight-saving changes.
  * @param {Date} date

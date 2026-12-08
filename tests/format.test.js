@@ -8,6 +8,7 @@ import {
   daysBetween,
   formatClock,
   formatDayLabel,
+  formatDeviceDateTime,
   formatLocalTime,
   formatPercent,
   formatPrecipitation,
@@ -212,5 +213,13 @@ describe("time zones", () => {
     assert.equal(formatZoneOffset(summer, "America/New_York"), "UTC−4");
     assert.equal(formatZoneOffset(winter, "UTC"), "UTC");
     assert.equal(formatZoneOffset(winter, "Not/AZone"), null);
+  });
+});
+
+describe("formatDeviceDateTime", () => {
+  it("includes the date for data from an earlier day", () => {
+    const text = formatDeviceDateTime(new Date(2026, 11, 7, 21, 5), "zh-TW");
+    assert.match(text, /12\/7/);
+    assert.match(text, /21:05/);
   });
 });

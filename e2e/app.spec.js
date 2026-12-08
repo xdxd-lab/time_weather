@@ -360,3 +360,69 @@ test("updates a remote clock's UTC offset at a DST change", async ({
   await page.clock.runFor(60_000);
   await expect(page.locator("#clock-zone")).toHaveText("UTC−4");
 });
+
+const FORECAST_CACHE = "time-weather:forecast:v1";
+
+test("shows a searched city's last forecast when the API fails", async ({
+  page,
+  api,
+}) => {
+  // Fixture data is "now" at 2026-11-19 10:45 in Taipei (02:45 UTC).
+  await page.clock.install({ time: new Date("2026-11-19T02:50:00Z") });
+  await page.goto("./");
+  await expectForecastRendered(page);
+  await searchTokyo(page);
+  await page.getByRole("option", { name: /東京/ }).click();
+  await expect(page.locator("#place-name")).toHaveText("東京");
+  await expect
+    .poll(() =>
+      page.evaluate((key) => localStorage.getItem(key), FORECAST_CACHE),
+    )
+    .not.toBeNull();
+  const cached = JSON.parse(
+    (await page.evaluate((key) => localStorage.getItem(key), FORECAST_CACHE)) ??
+      "{}",
+  );
+  expect(
+    cached.data.latitude,
+    "grid coordinates are not stored",
+  ).toBeUndefined();
+
+  api.allowConsoleError(/status of 500|Forecast request failed/);
+  await page.route(FORECAST, (route) =>
+    route.fulfill({ status: 500, json: { error: true, reason: "down" } }),
+  );
+  await page.clock.fastForward("01:00:00");
+  await page.reload();
+
+  await expect(page.locator("#place-name")).toHaveText("東京");
+  await expect(page.locator("#temperature")).not.toHaveText("--°");
+  await expect(page.locator("#hourly-list > li.hour").first()).toBeVisible();
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-tone", "error");
+  await expect(status).toContainText("目前顯示");
+});
+
+test("never caches the device position or the default place", async ({
+  page,
+  context,
+  api,
+}) => {
+  // Chromium may log the initial denial before permission is granted.
+  api.allowConsoleError(/not allowed access to system location/);
+  await page.goto("./");
+  await expectForecastRendered(page);
+  expect(
+    await page.evaluate((key) => localStorage.getItem(key), FORECAST_CACHE),
+  ).toBeNull();
+
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 35.689487, longitude: 139.691711 });
+  await page.locator("#locate-button").click();
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+  await expectForecastRendered(page);
+  const stored = await page.evaluate(() => JSON.stringify(localStorage));
+  expect(stored).not.toContain(FORECAST_CACHE);
+  expect(stored).not.toContain("35.6");
+  expect(stored).not.toContain("目前位置");
+});
