@@ -389,6 +389,8 @@ body[data-daylight="night"] .hero {
   box-shadow: 0 0 0 4px rgb(186 240 207 / 0.13);
 }
 .place-name {
+  /* Hug the text so the focus ring after a search matches the name. */
+  width: fit-content;
   max-width: 68%;
   font-size: clamp(25px, 5.4vw, 37px);
   font-weight: 770;
