@@ -424,8 +424,9 @@ export class App {
     }
     /** @type {number | undefined} */
     let fallbackTimer;
+    const permissionStatus = getLocationPermission();
     if (options.showFallbackWhileWaiting) {
-      void getLocationPermission().then((permission) => {
+      void permissionStatus.then((permission) => {
         // A granted permission answers quickly; don't flash the default.
         if (
           permission?.state === "granted" ||
@@ -446,6 +447,7 @@ export class App {
     let notice = null;
     try {
       const position = await getFreshDevicePosition({
+        permissionStatus,
         timeoutMs: this.config.geolocationTimeoutMs,
         retryTimeoutMs: this.config.geolocationRetryTimeoutMs,
         guardMs:

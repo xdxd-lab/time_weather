@@ -34,6 +34,7 @@ const ERROR_KINDS = /** @type {const} */ ({
  * @property {number} timeoutMs
  * @property {number} [maximumAgeMs]
  * @property {number} [guardMs] Hard deadline; defaults to timeoutMs + 4 s.
+ * @property {Promise<PermissionStatus | null>} [permissionStatus] Site permission during the initial prompt.
  * @property {boolean} [highAccuracy]
  * @property {AbortSignal} [signal]
  * @property {Pick<Geolocation, "getCurrentPosition"> | null} [geolocation]
@@ -70,11 +71,31 @@ export function getDevicePosition(request) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const guardMs = request.guardMs ?? request.timeoutMs + 4_000;
-    const guard = setTimeout(() => {
+    const deadline = Date.now() + guardMs;
+    const expire = () => {
       if (finish()) {
         reject(new GeolocationError("timeout", "No position was received."));
       }
-    }, guardMs);
+    };
+    let guard = setTimeout(expire, guardMs);
+    // The browser starts its acquisition timeout only after permission.
+    // Allow that first fix to finish without starting another GPS request.
+    /** @type {PermissionStatus | null} */
+    let permission = null;
+    const onGrant = () => {
+      if (permission?.state !== "granted") return;
+      permission.removeEventListener("change", onGrant);
+      const acquisitionMs = request.timeoutMs + 2_000;
+      if (Date.now() + acquisitionMs > deadline) {
+        clearTimeout(guard);
+        guard = setTimeout(expire, acquisitionMs);
+      }
+    };
+    void request.permissionStatus?.then((status) => {
+      if (settled || !status || status.state === "granted") return;
+      permission = status;
+      permission.addEventListener("change", onGrant);
+    });
     const onAbort = () => {
       if (finish()) reject(signal?.reason);
     };
@@ -82,6 +103,7 @@ export function getDevicePosition(request) {
       if (settled) return false;
       settled = true;
       clearTimeout(guard);
+      permission?.removeEventListener("change", onGrant);
       signal?.removeEventListener("abort", onAbort);
       return true;
     }
@@ -148,6 +170,7 @@ export async function getFreshDevicePosition(request) {
     if (!(error instanceof GeolocationError) || !error.retryable) throw error;
     return getDevicePosition({
       ...positionRequest,
+      permissionStatus: undefined,
       timeoutMs: request.retryTimeoutMs,
       guardMs: request.retryTimeoutMs + 2_000,
       highAccuracy: false,

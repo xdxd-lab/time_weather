@@ -1634,3 +1634,55 @@ test.describe("device time zone changes", () => {
     await expect(page.locator("#status")).toContainText("10:45");
   });
 });
+
+test("accepts a late location grant when the fix arrives after the prompt guard", async ({
+  page,
+  context,
+  api,
+}) => {
+  await page.clock.install({ time: new Date("2026-11-19T02:45:00Z") });
+  await ignorePermissionPrompt(page);
+  await page.goto("./");
+  await page.clock.fastForward(2_000);
+  await expectForecastRendered(page);
+  await page.clock.fastForward(26_000);
+  await context.grantPermissions(["geolocation"]);
+  await page.evaluate(() =>
+    navigator.permissions.query({ name: "geolocation" }),
+  );
+  await page.clock.fastForward(3_000);
+  await answerPosition(page, 22.63, 120.3);
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+  await expectForecastRendered(page);
+  await expect(page.locator("#status")).not.toContainText("定位逾時");
+  expect(api.forecastRequests).toHaveLength(2);
+});
+
+test("recovers from a grant after the prompt timed out without reviving the old fix", async ({
+  page,
+  context,
+  api,
+}) => {
+  await page.clock.install({ time: new Date("2026-11-19T02:45:00Z") });
+  await page.addInitScript(() => {
+    window.fixes = [];
+    navigator.geolocation.getCurrentPosition = (success) =>
+      window.fixes.push(success);
+  });
+  await page.goto("./");
+  await page.clock.fastForward(2_000);
+  await expectForecastRendered(page);
+  await page.clock.fastForward(28_000);
+  await expect(page.locator("#status")).toContainText("定位逾時");
+  await context.grantPermissions(["geolocation"]);
+  await expect.poll(() => page.evaluate(() => window.fixes.length)).toBe(2);
+  await page.evaluate(() => {
+    window.fixes[0]({ coords: { latitude: 35.69, longitude: 139.69 } });
+    window.fixes[1]({ coords: { latitude: 22.63, longitude: 120.3 } });
+  });
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+  await expectForecastRendered(page);
+  expect(
+    api.forecastRequests.map((url) => url.searchParams.get("latitude")),
+  ).toEqual(["25.03", "22.63"]);
+});
