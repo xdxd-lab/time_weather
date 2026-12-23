@@ -605,12 +605,12 @@ test("moves the hourly strip forward when the hour changes", async ({
   await expect(
     page.locator("#hourly-list > li.hour .hour-time").first(),
   ).toHaveText("現在");
-  // "Now" is a forecast, marked as such, with no stale observations...
+  // "Now" comes from the next hour's forecast, with no stale humidity.
   await expect(page.locator("#condition-text")).toContainText("（預報推估）");
   await expect(page.locator("#temperature")).toHaveText("16°");
   await expect(page.locator(".hour-temp").first()).toHaveText("16°");
   await expect(page.locator("#detail-humidity")).toHaveText("--");
-  // ...and the app tried to replace it with real data, keeping the error.
+  // The app attempted a refresh and kept the error visible.
   expect(api.forecastRequests.length).toBeGreaterThan(before);
   const status = page.locator("#status");
   await expect(status).toHaveAttribute("data-tone", "error");

@@ -33,7 +33,7 @@ const ERROR_KINDS = /** @type {const} */ ({
  * @typedef {object} PositionRequest
  * @property {number} timeoutMs
  * @property {number} [maximumAgeMs]
- * @property {number} [guardMs] Hard deadline; defaults to timeoutMs + 4 s.
+ * @property {number} [guardMs] Initial deadline, extended on a late grant.
  * @property {Promise<PermissionStatus | null>} [permissionStatus] Site permission during the initial prompt.
  * @property {boolean} [highAccuracy]
  * @property {AbortSignal} [signal]

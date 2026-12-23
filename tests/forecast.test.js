@@ -194,11 +194,11 @@ describe("forecast caching helpers", () => {
     assert.equal(caught.current.time, "2026-11-19T13:00");
     assert.equal(caught.current.temperature, caught.hourly[0].temperature);
     assert.equal(caught.current.estimated, true);
-    assert.equal(caught.current.humidity, null, "no stale observation");
+    assert.equal(caught.current.humidity, null, "no stale humidity");
     assert.equal(caught.current.windSpeed, null);
   });
 
-  it("keeps the observation within its own hour", () => {
+  it("keeps current conditions within their own hour", () => {
     const forecast = parseForecast(forecastResponse(), "metric");
     const caught = catchUpForecast(
       forecast,

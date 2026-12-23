@@ -17,6 +17,9 @@
 - 不放寬 CSP，不加入行內腳本、樣式區塊或 `style` 屬性。動態樣式依 `src/ui/view.js` 的做法，用 `element.style.setProperty` 設定 CSS 變數。外部文字用 `textContent`。
 - 動態介面文字放在 `src/i18n.js`。備援原因獨立成行，保留狀態列的 `white-space: pre-line` 與地區列的最小行高，避免更新時推動下方內容。
 - 天氣數值用 `src/format.js` 的 `roundHalfAwayFromZero` 捨入，取整數時 2.5 取 3，−2.5 取 −3。
+- 主卡、逐時第一格與趨勢圖起點共用 `current`，降雨機率取自逐時資料。午夜標示依預報地當地時間判斷。保持趨勢時間列的預留高度。
+- 逐時捲動按鈕用 `aria-disabled` 保留鍵盤焦點，事件處理器須略過停用的操作。搜尋框清空或關閉時移除結果提示的關聯。
+- 公開網址、分享圖或部署子路徑變動時，核對首頁的 canonical、Open Graph、404 連結與 `tests/markup.test.js`。
 
 ## 地點與隱私
 
