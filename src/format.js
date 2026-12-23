@@ -245,8 +245,27 @@ export function formatDayLabel(date, today, locale) {
   return { name: weekday, date: monthDay };
 }
 
-/** @type {Map<string, boolean>} */
-const timeZoneValidity = new Map();
+/** @type {Map<string, string | null>} */
+const resolvedZones = new Map();
+
+/**
+ * Resolve both sides of a zone comparison with the same ICU data. Different
+ * cities sharing today's UTC offset need not share a time zone.
+ * @param {string} timeZone
+ */
+export function resolveTimeZone(timeZone) {
+  let zone = resolvedZones.get(timeZone);
+  if (zone === undefined) {
+    try {
+      zone = new Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions()
+        .timeZone;
+    } catch {
+      zone = null;
+    }
+    remember(resolvedZones, timeZone, zone);
+  }
+  return zone;
+}
 
 /**
  * Whether the runtime's Intl implementation knows an IANA time zone.
@@ -254,18 +273,7 @@ const timeZoneValidity = new Map();
  * @returns {timeZone is string}
  */
 export function isValidTimeZone(timeZone) {
-  if (typeof timeZone !== "string" || timeZone === "") return false;
-  let valid = timeZoneValidity.get(timeZone);
-  if (valid === undefined) {
-    try {
-      new Intl.DateTimeFormat("en-US", { timeZone });
-      valid = true;
-    } catch {
-      valid = false;
-    }
-    remember(timeZoneValidity, timeZone, valid);
-  }
-  return valid;
+  return typeof timeZone === "string" && resolveTimeZone(timeZone) !== null;
 }
 
 /** The device's IANA time zone, e.g. "Asia/Taipei". */

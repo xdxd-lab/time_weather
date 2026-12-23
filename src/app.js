@@ -20,7 +20,7 @@ import {
   formatDeviceTime,
   formatUtcOffset,
   formatZoneOffset,
-  isValidTimeZone,
+  resolveTimeZone,
 } from "./format.js";
 import {
   GeolocationError,
@@ -628,7 +628,8 @@ export class App {
    */
   setClockZone(timeZone, fallbackOffsetSeconds) {
     const now = new Date();
-    if (!isValidTimeZone(timeZone) || timeZone === this.deviceZone) {
+    const zone = resolveTimeZone(timeZone);
+    if (!zone || zone === resolveTimeZone(this.deviceZone)) {
       this.clockZone = { remote: false, label: "" };
     } else {
       const fallback =

@@ -1577,3 +1577,30 @@ test("refreshes a fresh forecast after reconnecting in a hidden tab", async ({
   );
   expect(api.forecastRequests).toHaveLength(2);
 });
+
+test.describe("time zone aliases", () => {
+  test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
+
+  for (const timezone of ["Asia/Saigon", "Asia/Ho_Chi_Minh"]) {
+    test(`treats ${timezone} as the local Vietnamese time zone`, async ({
+      page,
+    }) => {
+      await page.route(FORECAST, (route) =>
+        route.fulfill({
+          json: forecastResponse({
+            timezone,
+            utc_offset_seconds: 25200,
+            current: {
+              ...forecastResponse().current,
+              time: "2026-11-19T09:45",
+            },
+          }),
+        }),
+      );
+      await page.goto("./");
+      await expect(page.locator("#status")).toContainText("最後更新");
+      await expect(page.locator("#clock-label")).toHaveText("現在時間");
+      await expect(page.locator("#clock-zone")).toHaveText("");
+    });
+  }
+});
