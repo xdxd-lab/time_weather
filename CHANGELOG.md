@@ -4,12 +4,18 @@
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-24
+
 ### 新增
 
 - 使用滑鼠時，可用前後按鈕分頁查看逐時預報。觸控螢幕仍可左右滑動，氣溫趨勢圖下方新增起點、中段及終點時間。
+- 開啟不存在的網址時，404 頁面提供返回首頁的連結。
+- 分享網站連結時，支援連結預覽的平台可顯示專屬分享圖與功能摘要。
 
 ### 改善
 
+- 逐時預報在當地午夜標出「明天0時」。使用鍵盤捲到第一頁或最後一頁時，焦點會留在原按鈕。
+- 7 日預報在滑鼠移入和展開時提高溫度條底軌的對比，平板與桌面會將四項詳情排在同一列。
 - 搜尋框的清除按鈕配合深淺色主題，可用鍵盤操作。搜尋結果提示適用於觸控操作，螢幕閱讀器仍會讀出鍵盤選擇方式。
 - 縮短離線提示並調整錯誤訊息換行。尚無預報資料時，隱藏滑動和展開提示，桌面上的詳情和 7 日預報卡片仍保持等高。
 
@@ -145,7 +151,8 @@
 - 新增嚴格的 Content Security Policy，移除所有行內腳本與樣式。
 - 送出的座標四捨五入至約 1 公里；不儲存裝置位置。
 
-[Unreleased]: https://github.com/xdxd-lab/time_weather/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/xdxd-lab/time_weather/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/xdxd-lab/time_weather/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/xdxd-lab/time_weather/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/xdxd-lab/time_weather/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/xdxd-lab/time_weather/compare/v1.2.0...v1.3.0

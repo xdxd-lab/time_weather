@@ -689,8 +689,8 @@ export class App {
     if (caught.hourly[0].time === forecast.hourly[0].time) return;
     this.forecast = caught;
     this.view.renderForecast(caught, place);
-    // An estimate should be short-lived: fetch real observations, unless the
-    // data is brand new (the API may lag the hour) or retries are backing off.
+    // Refresh the model's current conditions unless the API may still lag
+    // the hour or retries are backing off.
     const newDay = caught.daily[0].date !== forecast.daily[0].date;
     if (
       (newDay || caught.current.estimated) &&

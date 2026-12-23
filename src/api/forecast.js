@@ -312,10 +312,8 @@ export function catchUpForecast(forecast, nowMs) {
 }
 
 /**
- * Once the current hour has passed, the hourly forecast for the new hour is
- * a better "now" than an old observation. The result is marked `estimated`,
- * and values the hourly series lacks (humidity, wind, …) become unknown
- * rather than showing an outdated observation as if it were current.
+ * After an hour rollover use the hourly forecast until fresh current data
+ * arrives. Clear fields that the hourly series does not provide.
  * @param {CurrentWeather} current
  * @param {HourlySlot} slot The first upcoming hour.
  * @returns {CurrentWeather}

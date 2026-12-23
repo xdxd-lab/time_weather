@@ -282,6 +282,8 @@ export class WeatherView {
    * @param {-1 | 1} direction
    */
   scrollHours(direction) {
+    const button = direction < 0 ? this.hourlyPrev : this.hourlyNext;
+    if (button.getAttribute("aria-disabled") === "true") return;
     const list = this.hourlyList;
     const [first, second] = list.children;
     if (!(first instanceof HTMLElement && second instanceof HTMLElement)) {
@@ -301,8 +303,12 @@ export class WeatherView {
       setText(this.hourlyHint, fits ? "" : t("hourly.hint"));
     }
     // scrollLeft can be fractional, whereas the widths are rounded.
-    this.hourlyPrev.disabled = scrollLeft <= 1;
-    this.hourlyNext.disabled = scrollWidth - clientWidth - scrollLeft <= 1;
+    // Keep keyboard focus on the button when the last page arrives.
+    this.hourlyPrev.setAttribute("aria-disabled", String(scrollLeft <= 1));
+    this.hourlyNext.setAttribute(
+      "aria-disabled",
+      String(scrollWidth - clientWidth - scrollLeft <= 1),
+    );
   }
 
   /** @param {Forecast} forecast */
@@ -316,9 +322,20 @@ export class WeatherView {
     }
     const items = slots.map((slot, index) => {
       const item = createElement("li", "hour");
-      const label = index === 0 ? t("hourly.now") : formatLocalTime(slot.time);
+      // API timestamps are local to the forecast city, not the device.
+      const time = formatLocalTime(slot.time);
+      const label = createElement(
+        "time",
+        "hour-time",
+        index === 0 ? t("hourly.now") : time,
+      );
+      label.dateTime = slot.time;
+      if (index > 0 && time === "00:00") {
+        label.classList.add("hour-midnight");
+        setText(label, t("hourly.midnight"));
+      }
       item.append(
-        createElement("span", "hour-time", label),
+        label,
         createWeatherIcon(slot.weatherCode, slot.isDay, "hour-icon"),
         createElement("span", "hour-temp", formatTemperature(slot.temperature)),
         precipitationChance(slot.precipitationProbability, "hour-pop"),

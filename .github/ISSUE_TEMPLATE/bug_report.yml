@@ -1,0 +1,55 @@
+name: 錯誤回報
+description: 回報畫面、操作或天氣資料異常
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issue 內容會公開。請勿提供精確位置、住址或經緯度，並先遮住截圖與主控台訊息中的個人資料。
+        如涉及安全性漏洞，請改用[私下回報](https://github.com/xdxd-lab/time_weather/security/advisories/new)。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 問題描述
+      description: 實際發生了什麼？你原本預期看到什麼？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重現步驟
+      description: 從開啟網站開始，依序列出操作。
+      placeholder: |
+        1. 開啟網站並選擇城市
+        2. 切換溫度單位
+        3. 重新載入頁面
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 裝置與作業系統
+      placeholder: 例如 iPhone、iOS 18
+  - type: input
+    id: browser
+    attributes:
+      label: 瀏覽器與版本
+      placeholder: 例如 Safari 18
+  - type: input
+    id: location
+    attributes:
+      label: 搜尋的城市或定位方式
+      description: 只需寫城市名稱、使用目前位置或預設台北，請勿貼精確位置。
+  - type: dropdown
+    id: units
+    attributes:
+      label: 溫度單位
+      options:
+        - 攝氏（°C）
+        - 華氏（°F）
+        - 不確定或不適用
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 截圖或主控台訊息
+      description: 可貼上以 [time-weather] 開頭的訊息，請先移除座標和其他個人資料。

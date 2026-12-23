@@ -52,6 +52,7 @@ const MESSAGES = Object.freeze({
   "search.keyboard": "。使用上下鍵選擇，按 Enter 確認。",
   "search.tooShort": "請至少輸入 {min} 個字",
   "hourly.now": "現在",
+  "hourly.midnight": "明天0時",
   "hourly.hint": "可左右滑動或使用左右方向鍵捲動",
   "daily.today": "今天",
   "daily.tomorrow": "明天",

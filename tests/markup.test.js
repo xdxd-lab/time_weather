@@ -14,7 +14,50 @@ import { APP_CONFIG } from "../src/config.js";
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const html = await read("../index.html");
 
+describe("404.html", () => {
+  it("uses the same CSP and anchors its links at the Pages project root", async () => {
+    const page = await read("../404.html");
+    const policy = /Content-Security-Policy"\s+content="([^"]+)"/;
+    assert.equal(page.match(policy)?.[1], html.match(policy)?.[1]);
+    assert.doesNotMatch(page, /<script|<style|\sstyle=/i);
+    assert.match(page, /href="\/time_weather\/"/);
+    for (const [, path] of page.matchAll(/(?:src|href)="([^"]+)"/g)) {
+      assert.ok(path.startsWith("/time_weather/"));
+    }
+  });
+});
+
 describe("index.html", () => {
+  it("publishes the canonical Pages URL and a matching 1200 × 630 PNG preview", async () => {
+    const home = "https://xdxd-lab.github.io/time_weather/";
+    const image = "docs/images/share-card.png";
+    const metadata = new Map(
+      Array.from(
+        html.matchAll(
+          /<meta\s+(?:name|property)="([^"]+)"\s+content="([^"]+)"/g,
+        ),
+        ([, key, value]) => [key, value],
+      ),
+    );
+    assert.ok(html.includes(`<link rel="canonical" href="${home}"`));
+    assert.equal(metadata.get("og:url"), home);
+    assert.equal(metadata.get("og:image"), new URL(image, home).href);
+    assert.equal(metadata.get("og:image:type"), "image/png");
+    assert.match(metadata.get("og:image:alt") ?? "", /Time Weather/);
+    assert.equal(metadata.get("twitter:card"), "summary_large_image");
+    for (const name of ["description", "og:description"]) {
+      assert.match(metadata.get(name) ?? "", /收藏城市/);
+    }
+    const png = await readFile(new URL(`../${image}`, import.meta.url));
+    assert.equal(png.toString("hex", 0, 8), "89504e470d0a1a0a");
+    assert.equal(png.toString("ascii", 12, 16), "IHDR");
+    const width = png.readUInt32BE(16);
+    const height = png.readUInt32BE(20);
+    assert.deepEqual([width, height], [1200, 630]);
+    assert.equal(metadata.get("og:image:width"), String(width));
+    assert.equal(metadata.get("og:image:height"), String(height));
+  });
+
   it("contains every element the scripts look up by id", async () => {
     const sources = await Promise.all(
       ["../src/app.js", "../src/ui/view.js"].map(read),

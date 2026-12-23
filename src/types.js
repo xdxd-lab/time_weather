@@ -41,7 +41,7 @@
  * @property {number | null} windDirection Degrees the wind blows from (0 = N).
  * @property {number | null} pressure Mean sea-level pressure in hPa.
  * @property {boolean} [estimated] True when derived from the hourly forecast
- *   for a later hour instead of an observation (other fields are null).
+ *   for a later hour. Fields missing from the hourly series are null.
  */
 
 /**
