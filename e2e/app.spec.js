@@ -1686,3 +1686,18 @@ test("recovers from a grant after the prompt timed out without reviving the old 
     api.forecastRequests.map((url) => url.searchParams.get("latitude")),
   ).toEqual(["25.03", "22.63"]);
 });
+
+test("keeps the location refusal visible when the fallback forecast fails", async ({
+  page,
+  api,
+}) => {
+  api.allowConsoleError(/status of 400|Forecast request failed/);
+  await page.route(FORECAST, (route) =>
+    route.fulfill({ status: 400, json: { error: true } }),
+  );
+  await page.goto("./");
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-tone", "error");
+  await expect(status).toContainText("HTTP 400");
+  await expect(status).toContainText("未允許定位，改為顯示台北");
+});

@@ -206,7 +206,10 @@ export class App {
     });
     window.addEventListener("offline", () => {
       this.reconnectPending = false;
-      view.renderStatus(t("status.offline"), "warning");
+      view.renderStatus(
+        withNotice(t("status.offline"), this.notice),
+        "warning",
+      );
     });
   }
 
@@ -791,7 +794,10 @@ export class App {
         this.view.renderUnavailable();
       }
       if (navigator.onLine !== false) parts.push(t("status.retry"));
-      this.view.renderStatus(parts.join("・"), "error");
+      this.view.renderStatus(
+        withNotice(parts.join("・"), this.notice),
+        "error",
+      );
     } finally {
       if (controller === this.request) {
         this.request = null;
