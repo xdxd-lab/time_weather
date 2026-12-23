@@ -1835,3 +1835,21 @@ test("keeps daily keyboard focus across forecast updates", async ({ page }) => {
     }
   }
 });
+
+test("keeps search description in sync with visible results", async ({
+  page,
+}) => {
+  await page.goto("./");
+  const input = page.locator("#search-input");
+  await searchTokyo(page);
+  await expect(input).toHaveAccessibleDescription(/找到 2 個地點/);
+  await input.press("Escape");
+  await expect(input).not.toHaveAccessibleDescription(/找到 2 個地點/);
+  await input.press("ArrowDown");
+  await expect(input).toHaveAccessibleDescription(/找到 2 個地點/);
+  await input.fill("");
+  await expect(input).not.toHaveAccessibleDescription(/找到 2 個地點/);
+  await searchTokyo(page);
+  await input.fill("T");
+  await expect(input).not.toHaveAccessibleDescription(/找到 2 個地點/);
+});
