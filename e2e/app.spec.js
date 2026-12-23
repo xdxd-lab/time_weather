@@ -135,6 +135,76 @@ test("rounds the device position to ~1 km", async ({ page, context, api }) => {
   expect(params.get("longitude")).toBe("139.69");
 });
 
+// Keep the old write queue blocked across navigation. A change made in a
+// click handler must already be durable when that handler returns.
+async function holdStorageLock(page, key) {
+  const holder = await page.context().newPage();
+  await holder.route("**/lock-holder", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<title>Lock holder</title>",
+    }),
+  );
+  await holder.goto("./lock-holder");
+  await holder.evaluate(
+    (name) =>
+      new Promise((ready) => {
+        void navigator.locks.request(name, () => {
+          ready();
+          return new Promise(() => {});
+        });
+      }),
+    key,
+  );
+  return holder;
+}
+
+test("persists the selected city before reload even with the preference lock held", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  await searchTokyo(page);
+  const key = "time-weather:preferences:v1";
+  const holder = await holdStorageLock(page, key);
+  const name = await page
+    .getByRole("option", { name: /東京/ })
+    .evaluate((option, key) => {
+      option.click();
+      return JSON.parse(localStorage.getItem(key))?.place?.name;
+    }, key);
+  await page.reload();
+  await holder.close();
+  expect.soft(name).toBe("東京");
+  await expect(page.locator("#place-name")).toHaveText("東京", {
+    timeout: 2000,
+  });
+});
+
+test("persists changed units before close even with the preference lock held", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  const key = "time-weather:preferences:v1";
+  const holder = await holdStorageLock(page, key);
+  const units = await page
+    .locator("#units-imperial")
+    .evaluate((button, key) => {
+      button.click();
+      return JSON.parse(localStorage.getItem(key))?.units;
+    }, key);
+  await page.close();
+  expect(units).toBe("imperial");
+  expect(
+    await holder.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)).units,
+      key,
+    ),
+  ).toBe("imperial");
+  await holder.close();
+});
+
 test("selects a result by mouse and remembers it", async ({ page, api }) => {
   await page.goto("./");
   await expectForecastRendered(page);
@@ -799,6 +869,26 @@ test.describe("favorite cities", () => {
       { key, cities, preferences, place },
     );
   }
+
+  test("persists favorite edits before reload even with the favorites lock held", async ({
+    page,
+  }) => {
+    await seed(page, [], tokyo);
+    await page.goto("./");
+    await expectForecastRendered(page);
+    const holder = await holdStorageLock(page, key);
+    const toggle = page.locator("#favorite-toggle");
+    for (const added of [true, false]) {
+      const ids = await toggle.evaluate((button, k) => {
+        button.click();
+        return JSON.parse(localStorage.getItem(k)).map((city) => city.id);
+      }, key);
+      await page.reload();
+      expect(ids).toEqual(added ? [tokyo.id] : []);
+      await expect(toggle).toHaveAttribute("aria-pressed", String(added));
+    }
+    await holder.close();
+  });
 
   test("adds a search result, restores it, switches by keyboard and removes without leaving", async ({
     page,
