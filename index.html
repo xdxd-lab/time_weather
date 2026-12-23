@@ -39,6 +39,7 @@
       property="og:url"
       content="https://xdxd-lab.github.io/time_weather/"
     />
+    <script defer blocking="render" fetchpriority="high" src="src/favorites-layout.js"></script>
     <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png" />
     <link rel="manifest" href="manifest.webmanifest" />
@@ -158,6 +159,11 @@
       </div>
     </header>
 
+    <div id="favorites" class="favorites" role="group" aria-labelledby="favorites-label" hidden>
+      <span id="favorites-label" class="favorites-label"></span>
+      <div id="favorite-list" class="favorite-list"></div>
+    </div>
+
     <main id="main" class="layout" tabindex="-1">
       <section
         id="hero"
@@ -184,8 +190,16 @@
         <div class="now">
           <div class="now-main">
             <p class="hero-kicker"><span></span>目前天氣</p>
-            <h2 id="place-name" class="place-name" tabindex="-1">正在取得位置…</h2>
+            <div class="place-heading">
+              <h2 id="place-name" class="place-name" tabindex="-1">正在取得位置…</h2>
+              <button id="favorite-toggle" class="favorite-toggle" type="button" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m12 2 3 6.3 7 .9-5.1 4.9 1.3 7-6.2-3.4-6.2 3.4 1.3-7L2 9.2l7-.9Z" />
+                </svg>
+              </button>
+            </div>
             <p id="place-region" class="place-region"></p>
+            <p id="favorite-message" class="favorite-message" role="status"></p>
             <div class="now-reading">
               <p id="temperature" class="temperature">--°</p>
               <div class="now-caption">

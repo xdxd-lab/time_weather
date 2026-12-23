@@ -13,6 +13,8 @@
 
 /** Versioned so a future format change can migrate or ignore old data. */
 export const STORAGE_KEY = "time-weather:preferences:v1";
+export const FAVORITES_KEY = "time-weather:favorites:v1";
+export const FAVORITES_LIMIT = 10;
 
 /** @returns {Preferences} */
 export function defaultPreferences() {
@@ -75,6 +77,67 @@ export function sanitizePlace(value) {
     timezone: optionalText(raw.timezone),
     source: "search",
   };
+}
+
+/**
+ * @param {string | null} raw
+ * @returns {Place[]}
+ */
+function parseFavorites(raw) {
+  if (!raw) return [];
+  let entries;
+  try {
+    entries = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(entries)) return [];
+  /** @type {Place[]} */
+  const places = [];
+  for (const entry of entries) {
+    const place = sanitizePlace(entry);
+    if (!place || places.some((item) => item.id === place.id)) continue;
+    places.push(place);
+    if (places.length === FAVORITES_LIMIT) break;
+  }
+  return places;
+}
+
+/** @param {KeyValueStore | null} storage */
+export function loadFavorites(storage) {
+  try {
+    return storage ? parseFavorites(storage.getItem(FAVORITES_KEY)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Apply the user's intended state to the latest list. Never turn a failed
+ * read into a write of an empty list, or invert another tab's identical edit.
+ * @param {KeyValueStore | null} storage
+ * @param {Place} place
+ * @param {boolean} add
+ * @returns {"saved" | "full" | "error"}
+ */
+export function setFavorite(storage, place, add) {
+  const city = sanitizePlace(place);
+  if (!storage || !city) return "error";
+  try {
+    const places = parseFavorites(storage.getItem(FAVORITES_KEY));
+    const index = places.findIndex((item) => item.id === city.id);
+    if (add === index >= 0) return "saved";
+    if (add) {
+      if (places.length >= FAVORITES_LIMIT) return "full";
+      places.push(city);
+    } else {
+      places.splice(index, 1);
+    }
+    storage.setItem(FAVORITES_KEY, JSON.stringify(places));
+    return "saved";
+  } catch {
+    return "error";
+  }
 }
 
 /**

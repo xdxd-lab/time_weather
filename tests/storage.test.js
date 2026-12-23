@@ -2,14 +2,18 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  FAVORITES_KEY,
+  FAVORITES_LIMIT,
   FORECAST_CACHE_KEY,
   STORAGE_KEY,
   defaultPreferences,
+  loadFavorites,
   loadForecastCache,
   saveForecastCache,
   loadPreferences,
   sanitizePreferences,
   savePreferences,
+  setFavorite,
 } from "../src/storage.js";
 
 function memoryStore() {
@@ -91,6 +95,97 @@ describe("preferences storage", () => {
       place: { ...tokyo, script: "<img onerror=alert(1)>" },
     });
     assert.deepEqual(preferences.place, tokyo);
+  });
+});
+
+describe("favorite cities", () => {
+  const taipei = {
+    ...tokyo,
+    id: "geo-1668341",
+    name: "台北市",
+    latitude: 25.05,
+    longitude: 121.53,
+  };
+  const cities = Array.from({ length: 11 }, (_, i) => ({
+    ...tokyo,
+    id: `geo-${i}`,
+  }));
+
+  it("keeps insertion order, removes by id and leaves preferences and cache alone", () => {
+    const store = memoryStore();
+    assert.deepEqual(loadFavorites(store), []);
+    assert.equal(setFavorite(store, tokyo, true), "saved");
+    assert.equal(setFavorite(store, taipei, true), "saved");
+    assert.equal(
+      setFavorite(store, { ...tokyo, name: "Tokyo" }, true),
+      "saved",
+    );
+    assert.deepEqual([...store.data.keys()], [FAVORITES_KEY]);
+    assert.deepEqual(loadFavorites(store), [tokyo, taipei]);
+    assert.equal(setFavorite(store, tokyo, false), "saved");
+    assert.equal(setFavorite(store, tokyo, false), "saved");
+    assert.deepEqual(loadFavorites(store), [taipei]);
+  });
+
+  it("ignores broken records, strips extra fields and counts unique valid ids", () => {
+    const store = memoryStore();
+    for (const bad of ["{", "null", "{}", "42"]) {
+      store.setItem(FAVORITES_KEY, bad);
+      assert.deepEqual(loadFavorites(store), []);
+    }
+    store.setItem(
+      FAVORITES_KEY,
+      JSON.stringify([
+        null,
+        "x",
+        { ...tokyo, source: "device" },
+        { ...tokyo, source: "default" },
+        { ...tokyo, longitude: 181 },
+        { ...tokyo, name: "" },
+        { ...tokyo, id: 123 },
+        { ...cities[0], extra: "discard me" },
+        ...cities,
+      ]),
+    );
+    assert.deepEqual(loadFavorites(store), cities.slice(0, 10));
+  });
+
+  it("refuses device and fallback locations even on direct writes", () => {
+    const store = memoryStore();
+    for (const source of ["device", "default"]) {
+      assert.equal(setFavorite(store, { ...tokyo, source }, true), "error");
+    }
+    assert.equal(store.data.size, 0);
+  });
+
+  it("merges with the latest stored list and never evicts a city at capacity", () => {
+    const store = memoryStore();
+    assert.equal(FAVORITES_LIMIT, 10);
+    store.setItem(FAVORITES_KEY, JSON.stringify(cities.slice(0, 9)));
+    assert.equal(setFavorite(store, cities[9], true), "saved");
+    assert.equal(setFavorite(store, cities[10], true), "full");
+    assert.deepEqual(loadFavorites(store), cities.slice(0, 10));
+    assert.equal(setFavorite(store, cities[0], false), "saved");
+    assert.equal(setFavorite(store, cities[10], true), "saved");
+    assert.deepEqual(loadFavorites(store), cities.slice(1));
+  });
+
+  it("reports unavailable storage, failed reads and quota errors without losing data", () => {
+    for (const store of [null, brokenStore]) {
+      assert.deepEqual(loadFavorites(store), []);
+      assert.equal(setFavorite(store, tokyo, true), "error");
+    }
+    const store = memoryStore();
+    setFavorite(store, tokyo, true);
+    assert.equal(
+      setFavorite({ ...store, getItem: brokenStore.getItem }, taipei, true),
+      "error",
+    );
+    assert.equal(
+      setFavorite({ ...store, setItem: brokenStore.setItem }, tokyo, false),
+      "error",
+    );
+    assert.deepEqual(loadFavorites(store), [tokyo]);
   });
 });
 

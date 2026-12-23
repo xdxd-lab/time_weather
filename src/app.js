@@ -28,11 +28,15 @@ import {
 } from "./geolocation.js";
 import { t } from "./i18n.js";
 import {
+  FAVORITES_KEY,
+  FAVORITES_LIMIT,
   getBrowserStorage,
+  loadFavorites,
   loadForecastCache,
   loadPreferences,
   saveForecastCache,
   savePreferences,
+  setFavorite,
 } from "./storage.js";
 import { requireElement } from "./ui/dom.js";
 import { PlaceSearch } from "./ui/search.js";
@@ -78,6 +82,7 @@ export class App {
     this.storage = getBrowserStorage();
     /** @type {Preferences} */
     this.preferences = loadPreferences(this.storage);
+    this.favorites = loadFavorites(this.storage);
     /** @type {Place | null} */
     this.place = null;
     /** @type {Forecast | null} */
@@ -107,6 +112,7 @@ export class App {
 
   start() {
     this.view.renderUnits(this.preferences.units);
+    this.view.renderFavorites(this.favorites);
     this.startClock();
     this.bindControls();
     this.startAutoRefresh();
@@ -130,6 +136,21 @@ export class App {
       }
     });
     view.locateButton.addEventListener("click", () => void this.locate());
+    view.favoriteToggle.addEventListener(
+      "click",
+      () => void this.toggleFavorite(),
+    );
+    view.favoriteList.addEventListener("click", (event) => {
+      if (!(event.target instanceof HTMLButtonElement)) return;
+      const id = event.target.dataset.id;
+      const place = this.favorites.find((city) => city.id === id);
+      if (place) this.selectCity(place);
+    });
+    window.addEventListener("storage", (event) => {
+      if (event.key === FAVORITES_KEY || event.key === null) {
+        this.reloadFavorites();
+      }
+    });
     for (const button of view.unitButtons) {
       button.addEventListener("click", () => {
         const units = button.dataset.units;
@@ -152,12 +173,7 @@ export class App {
           baseUrl: config.geocodingUrl,
           timeoutMs: config.requestTimeoutMs,
         }),
-      onSelect: (place) => {
-        this.updatePreferences({ place });
-        void this.showPlace(place);
-        // Keyboard and screen-reader users land on the new place, not <body>.
-        view.placeName.focus();
-      },
+      onSelect: (place) => this.selectCity(place),
     });
 
     window.addEventListener("online", () => {
@@ -173,6 +189,42 @@ export class App {
     window.addEventListener("offline", () => {
       view.renderStatus(t("status.offline"), "warning");
     });
+  }
+
+  /** @param {Place} place */
+  selectCity(place) {
+    this.updatePreferences({ place });
+    void this.showPlace(place);
+    this.view.placeName.focus();
+  }
+
+  reloadFavorites() {
+    this.favorites = loadFavorites(this.storage);
+    this.view.renderFavorites(this.favorites);
+    this.view.renderFavoriteState(this.place);
+  }
+
+  async toggleFavorite() {
+    const place = this.place;
+    if (place?.source !== "search") return;
+    const add = !this.favorites.some((city) => city.id === place.id);
+    const write = () => setFavorite(this.storage, place, add);
+    let result;
+    try {
+      // Serialize read-modify-write across tabs where Web Locks is available.
+      result = navigator.locks
+        ? await navigator.locks.request(FAVORITES_KEY, write)
+        : write();
+    } catch {
+      result = "error";
+    }
+    if (result !== "error") this.reloadFavorites();
+    if (this.place === place && result !== "saved") {
+      this.view.favoriteMessage.textContent =
+        result === "full"
+          ? t("favorites.full", { limit: FAVORITES_LIMIT })
+          : t("favorites.error");
+    }
   }
 
   startClock() {
