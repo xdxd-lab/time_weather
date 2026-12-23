@@ -124,6 +124,79 @@ test("pages through hours and disables controls at each end", async ({
   await expect(list).toHaveAccessibleDescription("");
 });
 
+test("keeps keyboard focus when hourly paging reaches the end", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("./");
+  const next = page.locator("#hourly-next");
+  const prev = page.locator("#hourly-prev");
+  await expect(next).toBeEnabled();
+  await next.focus();
+  for (let i = 0; i < 8; i++) await page.keyboard.press("Enter");
+  await expect(next).toBeDisabled();
+  await expect(next).toBeFocused();
+  await expect(next).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Shift+Tab");
+  await expect(prev).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(next).toBeEnabled();
+});
+
+test("marks midnight in the forecast location without adding a row", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.clock.setFixedTime(new Date("2026-11-19T14:45:00Z"));
+  const data = forecastResponse({
+    timezone: "Asia/Tokyo",
+    utc_offset_seconds: 32400,
+  });
+  data.current.time = "2026-11-19T23:45";
+  await page.route("https://api.open-meteo.com/v1/forecast?**", (route) =>
+    route.fulfill({ json: data }),
+  );
+  await page.goto("./");
+  const labels = page.locator(".hour-time");
+  await expect(labels.nth(1)).toHaveText("明天 0 時");
+  await expect(labels.nth(2)).toHaveText("01:00");
+  await expect(labels.nth(1)).toHaveAttribute("datetime", "2026-11-20T00:00");
+  const midnight = await labels.nth(1).boundingBox();
+  expect(midnight.height).toBe((await labels.nth(2).boundingBox()).height);
+  expect(midnight.width).toBeLessThanOrEqual(52);
+});
+
+for (const colorScheme of ["light", "dark"]) {
+  test(`shows four day details and a distinct track at 820px in ${colorScheme} mode`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 820, height: 920 });
+    await page.goto("./");
+    const day = page.locator(".day-toggle").first();
+    const row = day.locator("summary");
+    const track = day.locator(".range");
+    const background = () =>
+      track.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await page.mouse.move(0, 0);
+    const initial = await background();
+    await row.hover();
+    const active = await background();
+    expect(active).not.toBe(initial);
+    await row.click();
+    await page.mouse.move(0, 0);
+    await expect(track).toHaveCSS("background-color", active);
+    const tops = await day
+      .locator(".day-details > div")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getBoundingClientRect().top),
+      );
+    expect(tops).toHaveLength(4);
+    expect(new Set(tops).size).toBe(1);
+  });
+}
+
 test.describe("touch forecast", () => {
   test.use({ hasTouch: true });
   for (const width of [320, 360, 390]) {

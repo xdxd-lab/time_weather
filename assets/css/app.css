@@ -21,6 +21,7 @@
   --warning: #85471b;
   --probability: #1c685e;
   --range-track: #e7eeeb;
+  --range-track-active: #afc6bc;
   --range-cool: #60adad;
   --range-warm: #f1ab64;
   --cloud-fill: #f4fbfb;
@@ -59,6 +60,7 @@
     --warning: #f6c891;
     --probability: #8ed8cd;
     --range-track: #354a42;
+    --range-track-active: #617e73;
     --cloud-fill: #c9e0e3;
     --cloud-stroke: #688a90;
     --sun: #fed27c;
@@ -732,11 +734,11 @@ body[data-daylight="night"] .hero {
   background: var(--tile);
   cursor: pointer;
 }
-.hourly-controls button:enabled:hover {
+.hourly-controls button[aria-disabled="false"]:hover {
   background: var(--tile-hover);
   border-color: var(--accent);
 }
-.hourly-controls button:disabled {
+.hourly-controls button[aria-disabled="true"] {
   color: var(--text-subtle);
   background: transparent;
   opacity: 0.55;
@@ -797,6 +799,11 @@ body[data-daylight="night"] .hero {
 .hour-time {
   font-size: 12px;
   color: var(--text-muted);
+}
+.hour-midnight {
+  color: var(--accent);
+  font-weight: 700;
+  white-space: nowrap;
 }
 .hour-icon {
   display: block;
@@ -916,6 +923,10 @@ body[data-daylight="night"] .hero {
 .day-summary:hover,
 .day-toggle[open] .day-summary {
   background: var(--tile-hover);
+}
+.day-summary:hover .range,
+.day-toggle[open] .range {
+  background: var(--range-track-active);
 }
 .day-name {
   display: grid;
@@ -1218,6 +1229,12 @@ body[data-daylight="night"] .hero {
   }
 }
 
+@media (min-width: 560px) {
+  .day-details {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 @media (720px <= width < 940px) {
   .details {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1277,9 +1294,6 @@ body[data-daylight="night"] .hero {
     grid-template-columns: 4.2em 27px 3.6em 2.6em minmax(34px, 1fr) 2.6em 16px;
     gap: 7px;
     min-height: 51px;
-  }
-  .day-details {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -1355,7 +1369,7 @@ body[data-daylight="night"] .hero {
   }
 }
 @media (forced-colors: active) {
-  .hourly-controls button:disabled {
+  .hourly-controls button[aria-disabled="true"] {
     color: GrayText;
     opacity: 1;
   }
