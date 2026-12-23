@@ -2,7 +2,7 @@
   "id": "./",
   "name": "時間與天氣 · Time Weather",
   "short_name": "時間天氣",
-  "description": "即時時鐘、目前天氣、24 小時與 7 日預報。",
+  "description": "搜尋或收藏城市，查看當地時間、目前天氣、未來 24 小時與 7 日預報。",
   "lang": "zh-Hant",
   "dir": "ltr",
   "start_url": "./",
