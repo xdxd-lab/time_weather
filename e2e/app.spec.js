@@ -1544,3 +1544,267 @@ test("reopens closed search results on Enter before selecting a city", async ({
   await input.press("Enter");
   await expect(page.locator("#place-name")).toHaveText("東京");
 });
+
+async function setVisibility(page, state) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+}
+
+test("refreshes a fresh forecast after reconnecting in a hidden tab", async ({
+  page,
+  api,
+}) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  await setVisibility(page, "hidden");
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await expect(page.locator("#status")).toContainText("目前離線");
+  expect(api.forecastRequests).toHaveLength(1);
+  await setVisibility(page, "visible");
+  await expect(page.locator("#status")).toContainText("最後更新");
+  expect(api.forecastRequests).toHaveLength(2);
+  await returnToTab(page);
+  await page.evaluate(() =>
+    navigator.permissions.query({ name: "geolocation" }),
+  );
+  expect(api.forecastRequests).toHaveLength(2);
+});
+
+test.describe("time zone aliases", () => {
+  test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
+
+  for (const timezone of ["Asia/Saigon", "Asia/Ho_Chi_Minh"]) {
+    test(`treats ${timezone} as the local Vietnamese time zone`, async ({
+      page,
+    }) => {
+      await page.route(FORECAST, (route) =>
+        route.fulfill({
+          json: forecastResponse({
+            timezone,
+            utc_offset_seconds: 25200,
+            current: {
+              ...forecastResponse().current,
+              time: "2026-11-19T09:45",
+            },
+          }),
+        }),
+      );
+      await page.goto("./");
+      await expect(page.locator("#status")).toContainText("最後更新");
+      await expect(page.locator("#clock-label")).toHaveText("現在時間");
+      await expect(page.locator("#clock-zone")).toHaveText("");
+    });
+  }
+});
+
+test.describe("device time zone changes", () => {
+  test.use({ timezoneId: "" });
+
+  test("updates the device clock and reclassifies the selected zone on return", async ({
+    page,
+    context,
+  }) => {
+    const cdp = await context.newCDPSession(page);
+    const changeZone = (timezoneId) =>
+      cdp.send("Emulation.setTimezoneOverride", { timezoneId });
+    await changeZone("Asia/Taipei");
+    await context.grantPermissions(["geolocation"]);
+    await ignorePermissionPrompt(page);
+    await page.goto("./");
+    const clock = page.locator("#clock-time");
+    await expect(clock).toHaveText("10:45:00");
+    await changeZone("Asia/Tokyo");
+    await returnToTab(page);
+    await expect(clock).toHaveText("11:45:00");
+    await answerPosition(page, 35.6895, 139.6917);
+    await expectForecastRendered(page);
+    await expect(page.locator("#clock-label")).toHaveText("現在時間");
+    await changeZone("Asia/Taipei");
+    await returnToTab(page);
+    await expect(page.locator("#clock-zone")).toHaveText("UTC+9");
+    await expect(clock).toHaveText("11:45:00");
+    await expect(page.locator("#status")).toContainText("10:45");
+  });
+});
+
+test("accepts a late location grant when the fix arrives after the prompt guard", async ({
+  page,
+  context,
+  api,
+}) => {
+  await page.clock.install({ time: new Date("2026-11-19T02:45:00Z") });
+  await ignorePermissionPrompt(page);
+  await page.goto("./");
+  await page.clock.fastForward(2_000);
+  await expectForecastRendered(page);
+  await page.clock.fastForward(26_000);
+  await context.grantPermissions(["geolocation"]);
+  await page.evaluate(() =>
+    navigator.permissions.query({ name: "geolocation" }),
+  );
+  await page.clock.fastForward(3_000);
+  await answerPosition(page, 22.63, 120.3);
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+  await expectForecastRendered(page);
+  await expect(page.locator("#status")).not.toContainText("定位逾時");
+  expect(api.forecastRequests).toHaveLength(2);
+});
+
+test("recovers from a grant after the prompt timed out without reviving the old fix", async ({
+  page,
+  context,
+  api,
+}) => {
+  await page.clock.install({ time: new Date("2026-11-19T02:45:00Z") });
+  await page.addInitScript(() => {
+    window.fixes = [];
+    navigator.geolocation.getCurrentPosition = (success) =>
+      window.fixes.push(success);
+  });
+  await page.goto("./");
+  await page.clock.fastForward(2_000);
+  await expectForecastRendered(page);
+  await page.clock.fastForward(28_000);
+  await expect(page.locator("#status")).toContainText("定位逾時");
+  await context.grantPermissions(["geolocation"]);
+  await expect.poll(() => page.evaluate(() => window.fixes.length)).toBe(2);
+  await page.evaluate(() => {
+    window.fixes[0]({ coords: { latitude: 35.69, longitude: 139.69 } });
+    window.fixes[1]({ coords: { latitude: 22.63, longitude: 120.3 } });
+  });
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+  await expectForecastRendered(page);
+  expect(
+    api.forecastRequests.map((url) => url.searchParams.get("latitude")),
+  ).toEqual(["25.03", "22.63"]);
+});
+
+test("keeps the location refusal visible when the fallback forecast fails", async ({
+  page,
+  api,
+}) => {
+  api.allowConsoleError(/status of 400|Forecast request failed/);
+  await page.route(FORECAST, (route) =>
+    route.fulfill({ status: 400, json: { error: true } }),
+  );
+  await page.goto("./");
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-tone", "error");
+  await expect(status).toContainText("HTTP 400");
+  await expect(status).toContainText("未允許定位，改為顯示台北");
+});
+
+test("replaces waiting with the refusal while Taipei is loading", async ({
+  page,
+  api,
+}) => {
+  await page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = (_, fail) => {
+      window.denyFix = () => fail({ code: 1 });
+    };
+  });
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route(FORECAST, async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  await page.goto("./");
+  const status = page.locator("#status");
+  try {
+    await expect(status).toContainText("等待定位");
+    await page.evaluate(() => window.denyFix());
+    await expect(status).toContainText("未允許定位，改為顯示台北", {
+      timeout: 2000,
+    });
+    await expect(status).toContainText("正在更新天氣");
+    await expect(status).not.toContainText("等待定位");
+  } finally {
+    release();
+  }
+  await expectForecastRendered(page);
+  await expect(status).toContainText("未允許定位");
+  expect(api.forecastRequests).toHaveLength(1);
+});
+
+test("offers an explicit English search for an empty Osaka result", async ({
+  page,
+  api,
+}) => {
+  await page.route(GEOCODING, (route) => {
+    const url = new URL(route.request().url());
+    api.geocodingRequests.push(url);
+    const results =
+      url.searchParams.get("name") === "Osaka"
+        ? [
+            {
+              id: 1853909,
+              name: "大阪市",
+              country: "日本",
+              latitude: 34.694,
+              longitude: 135.501,
+            },
+          ]
+        : [];
+    return route.fulfill({ json: { results } });
+  });
+  await page.goto("./");
+  const input = page.locator("#search-input");
+  await input.fill("大阪");
+  await expect(page.locator("#search-message")).toContainText("Osaka");
+  expect(api.geocodingRequests).toHaveLength(1);
+  await input.press("Escape");
+  await input.press("Enter");
+  await expect(page.locator("#search-panel")).toBeVisible();
+  expect(api.geocodingRequests).toHaveLength(1);
+  await input.press("Enter");
+  await expect(page.getByRole("option")).toContainText("大阪市");
+  expect(
+    api.geocodingRequests.map((url) => url.searchParams.get("name")),
+  ).toEqual(["大阪", "Osaka"]);
+  await input.press("Enter");
+  await expect(page.locator("#place-name")).toHaveText("大阪市");
+});
+
+test("discards a late English alternative when another query takes over", async ({
+  page,
+}) => {
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route(GEOCODING, async (route) => {
+    const name = new URL(route.request().url()).searchParams.get("name");
+    if (name === "大阪") return route.fulfill({ json: {} });
+    if (name !== "Osaka") return route.fallback();
+    await pending;
+    return route.fulfill({ json: {} });
+  });
+  await page.goto("./");
+  const input = page.locator("#search-input");
+  await input.fill("大阪");
+  await expect(page.locator("#search-message")).toContainText("Osaka");
+  const started = page.waitForRequest(
+    (r) => new URL(r.url()).searchParams.get("name") === "Osaka",
+  );
+  await input.press("Enter");
+  await started;
+  const cancelled = page.waitForEvent(
+    "requestfailed",
+    (r) => new URL(r.url()).searchParams.get("name") === "Osaka",
+  );
+  await searchTokyo(page);
+  release();
+  await cancelled;
+  await expect(page.getByRole("option").first()).toContainText("東京");
+});

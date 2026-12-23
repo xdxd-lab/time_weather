@@ -20,7 +20,7 @@ import {
   formatDeviceTime,
   formatUtcOffset,
   formatZoneOffset,
-  isValidTimeZone,
+  resolveTimeZone,
 } from "./format.js";
 import {
   GeolocationError,
@@ -101,6 +101,7 @@ export class App {
     this.positionRequest = null;
     this.nextLocationCheckAt = 0;
     this.deviceFixStale = false;
+    this.reconnectPending = false;
     /** Extra context for the status line, e.g. why the fallback is shown. */
     /** @type {string | null} */
     this.notice = null;
@@ -113,7 +114,7 @@ export class App {
     this.busy = false;
     this.deviceZone = deviceTimeZone();
     /** @type {ClockZone} */
-    this.clockZone = { remote: false, label: "" };
+    this.clockZone = { timeZone: this.deviceZone, remote: false, label: "" };
     /** @type {PlaceSearch | null} */
     this.search = null;
   }
@@ -188,9 +189,8 @@ export class App {
     });
 
     window.addEventListener("online", () => {
-      // A request started while offline is doomed; refresh() replaces it.
-      if (this.busy && this.request) void this.refresh({ background: true });
-      else void this.refreshForeground();
+      this.reconnectPending = document.visibilityState !== "visible";
+      if (!this.reconnectPending) void this.refreshForeground();
     });
     void getLocationPermission().then((permission) => {
       permission?.addEventListener("change", () => {
@@ -205,7 +205,11 @@ export class App {
       });
     });
     window.addEventListener("offline", () => {
-      view.renderStatus(t("status.offline"), "warning");
+      this.reconnectPending = false;
+      view.renderStatus(
+        withNotice(t("status.offline"), this.notice),
+        "warning",
+      );
     });
   }
 
@@ -250,6 +254,9 @@ export class App {
       // A remote zone's offset changes at its own DST transitions; recheck
       // once a minute instead of waiting for the next forecast refresh.
       const currentMinute = Math.floor(now.getTime() / 60_000);
+      if (returning || currentMinute !== minute) {
+        this.syncDeviceZone();
+      }
       if (currentMinute !== minute) {
         minute = currentMinute;
         this.updateZoneLabel(now);
@@ -283,6 +290,11 @@ export class App {
     }, REFRESH_CHECK_MS);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
+        if (this.reconnectPending) {
+          this.reconnectPending = false;
+          void this.refreshForeground();
+          return;
+        }
         const estimated = this.forecast?.current.estimated && this.isRetryDue();
         void this.refreshForeground(
           estimated
@@ -338,7 +350,10 @@ export class App {
     ) {
       return;
     }
-    if (this.isOlderThan(ageMs)) void this.refresh({ background: true });
+    // Reconnection also supersedes a request started while offline.
+    if ((ageMs === 0 && this.request) || this.isOlderThan(ageMs)) {
+      void this.refresh({ background: true });
+    }
   }
 
   /**
@@ -412,8 +427,9 @@ export class App {
     }
     /** @type {number | undefined} */
     let fallbackTimer;
+    const permissionStatus = getLocationPermission();
     if (options.showFallbackWhileWaiting) {
-      void getLocationPermission().then((permission) => {
+      void permissionStatus.then((permission) => {
         // A granted permission answers quickly; don't flash the default.
         if (
           permission?.state === "granted" ||
@@ -434,6 +450,7 @@ export class App {
     let notice = null;
     try {
       const position = await getFreshDevicePosition({
+        permissionStatus,
         timeoutMs: this.config.geolocationTimeoutMs,
         retryTimeoutMs: this.config.geolocationRetryTimeoutMs,
         guardMs:
@@ -496,7 +513,18 @@ export class App {
     if (place === this.place && (this.forecast || this.busy)) {
       // The default is already on screen; only the explanation changes.
       this.notice = notice;
-      if (!this.busy) this.view.renderStatus(this.statusMessage());
+      if (navigator.onLine === false) {
+        this.view.renderStatus(
+          withNotice(t("status.offline"), notice),
+          "warning",
+        );
+      } else {
+        this.view.renderStatus(
+          this.busy
+            ? withNotice(t("status.loading"), notice)
+            : this.statusMessage(),
+        );
+      }
       return;
     }
     await this.showPlace(place, notice);
@@ -619,8 +647,9 @@ export class App {
    */
   setClockZone(timeZone, fallbackOffsetSeconds) {
     const now = new Date();
-    if (!isValidTimeZone(timeZone) || timeZone === this.deviceZone) {
-      this.clockZone = { remote: false, label: "" };
+    const zone = resolveTimeZone(timeZone);
+    if (!zone || zone === resolveTimeZone(this.deviceZone)) {
+      this.clockZone = { timeZone: this.deviceZone, remote: false, label: "" };
     } else {
       const fallback =
         fallbackOffsetSeconds === null
@@ -670,6 +699,26 @@ export class App {
       this.isRetryDue()
     ) {
       void this.refresh({ background: true });
+    }
+  }
+
+  // A cached Intl formatter keeps the zone it was created in. Check the
+  // device on return and once per minute, outside the per-second hot path.
+  syncDeviceZone() {
+    const zone = deviceTimeZone();
+    if (this.deviceZone === zone) return;
+    this.deviceZone = zone;
+    this.setClockZone(
+      this.forecast?.timezone ?? this.place?.timezone ?? zone,
+      this.forecast?.utcOffsetSeconds ?? null,
+    );
+    // Reformat the last update without replacing a warning or an error.
+    if (
+      this.forecast &&
+      !this.busy &&
+      this.view.status.dataset.tone === "info"
+    ) {
+      this.view.renderStatus(this.statusMessage());
     }
   }
 
@@ -756,7 +805,10 @@ export class App {
         this.view.renderUnavailable();
       }
       if (navigator.onLine !== false) parts.push(t("status.retry"));
-      this.view.renderStatus(parts.join("・"), "error");
+      this.view.renderStatus(
+        withNotice(parts.join("・"), this.notice),
+        "error",
+      );
     } finally {
       if (controller === this.request) {
         this.request = null;

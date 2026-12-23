@@ -45,6 +45,7 @@ const MESSAGES = Object.freeze({
   "refresh.idle": "更新天氣",
   "refresh.busy": "更新中…",
   "search.searching": "搜尋中…",
+  "search.alternative": "找不到「{query}」，按搜尋鍵或 Enter 改查「{name}」",
   "search.empty": "找不到「{query}」，試試其他寫法或英文名稱",
   "search.error": "搜尋失敗，請稍後再試",
   "search.count": "找到 {count} 個地點，使用上下鍵選擇",
