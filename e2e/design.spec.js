@@ -159,12 +159,21 @@ test("marks midnight in the forecast location without adding a row", async ({
   );
   await page.goto("./");
   const labels = page.locator(".hour-time");
-  await expect(labels.nth(1)).toHaveText("明天 0 時");
+  await expect(labels.nth(1)).toHaveText("明天0時");
   await expect(labels.nth(2)).toHaveText("01:00");
   await expect(labels.nth(1)).toHaveAttribute("datetime", "2026-11-20T00:00");
   const midnight = await labels.nth(1).boundingBox();
   expect(midnight.height).toBe((await labels.nth(2).boundingBox()).height);
   expect(midnight.width).toBeLessThanOrEqual(52);
+
+  // Exercise wider glyphs and spacing even on hosts with narrow system fonts.
+  await labels.nth(1).evaluate((label) => {
+    label.style.fontFamily = "monospace";
+    label.style.letterSpacing = "1px";
+  });
+  const wide = await labels.nth(1).boundingBox();
+  expect(wide.height).toBe(midnight.height);
+  expect(wide.width).toBeLessThanOrEqual(52);
 });
 
 for (const colorScheme of ["light", "dark"]) {
