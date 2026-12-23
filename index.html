@@ -108,6 +108,11 @@
             placeholder="搜尋城市"
             title="輸入城市名稱，例如：高雄、Tokyo"
           />
+          <button id="search-clear" class="search-clear" type="button" aria-label="清除搜尋">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M6 6l8 8M14 6l-8 8" />
+            </svg>
+          </button>
           <div id="search-panel" class="search-panel" hidden>
             <ul
               id="search-results"
@@ -250,10 +255,19 @@
             <p class="section-tag">逐時</p>
             <h2 id="hourly-title" class="card-title">未來 24 小時</h2>
           </div>
-          <p id="hourly-hint" class="card-hint">
-            左右滑動 <span aria-hidden="true">↔</span>
+          <p id="hourly-swipe" class="card-hint hourly-swipe" aria-hidden="true" hidden>
+            左右滑動 <span>↔</span>
           </p>
+          <div class="hourly-controls">
+            <button id="hourly-prev" type="button" aria-label="查看較早時段" aria-controls="hourly-list" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+            </button>
+            <button id="hourly-next" type="button" aria-label="查看較晚時段" aria-controls="hourly-list" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+            </button>
+          </div>
         </div>
+        <p id="hourly-hint" class="visually-hidden"></p>
         <ol
           id="hourly-list"
           class="hourly"
@@ -278,16 +292,17 @@
             <path id="hourly-trend-area" class="trend-area" />
             <path id="hourly-trend-line" class="trend-line" />
           </svg>
+          <div id="hourly-trend-times" class="hourly-trend-times"></div>
         </div>
       </section>
 
       <section class="card conditions-card" aria-labelledby="conditions-title">
         <div class="card-heading">
           <div>
-            <p class="section-tag">實況</p>
+            <p class="section-tag">今日</p>
             <h2 id="conditions-title" class="card-title">天氣詳情</h2>
           </div>
-          <p class="card-hint">目前觀測・日照資訊</p>
+          <p class="card-hint">模式估算・日照資訊</p>
         </div>
         <dl class="details">
           <div class="detail">
@@ -366,7 +381,7 @@
                   d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"
                 />
               </svg>
-              <span>紫外線指數</span>
+              <span>今日最高<span class="uv-label">紫外線指數</span></span>
             </dt>
             <dd id="detail-uv">--</dd>
           </div>

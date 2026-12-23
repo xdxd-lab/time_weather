@@ -258,6 +258,36 @@ test("supports keyboard selection and Escape", async ({ page }) => {
   await expect(page.locator("#place-name")).toBeFocused();
 });
 
+test("clears search by keyboard or click and restores input focus", async ({
+  page,
+}) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.goto("./");
+  const input = page.locator("#search-input");
+  const clear = page.getByRole("button", { name: "清除搜尋" });
+  await expect(clear).toBeHidden();
+  await searchTokyo(page);
+  await expect(input).toHaveAccessibleDescription(
+    /使用上下鍵選擇，按 Enter 確認/,
+  );
+  await expect(page.locator("#search-message .visually-hidden")).toContainText(
+    "上下鍵",
+  );
+  await input.press("Tab");
+  await expect(clear).toBeFocused();
+  await clear.press("Enter");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
+  await expect(clear).toBeHidden();
+  await searchTokyo(page);
+  await clear.click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
+  await input.press("ArrowDown");
+  await expect(input).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#search-results > li")).toHaveCount(0);
+});
+
 test("clears the query with a second Escape", async ({ page }) => {
   await page.goto("./");
   await expectForecastRendered(page);
@@ -577,6 +607,8 @@ test("moves the hourly strip forward when the hour changes", async ({
   ).toHaveText("現在");
   // "Now" is a forecast, marked as such, with no stale observations...
   await expect(page.locator("#condition-text")).toContainText("（預報推估）");
+  await expect(page.locator("#temperature")).toHaveText("16°");
+  await expect(page.locator(".hour-temp").first()).toHaveText("16°");
   await expect(page.locator("#detail-humidity")).toHaveText("--");
   // ...and the app tried to replace it with real data, keeping the error.
   expect(api.forecastRequests.length).toBeGreaterThan(before);

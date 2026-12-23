@@ -173,6 +173,7 @@ export class App {
     this.search = new PlaceSearch({
       form: requireElement("search-form", HTMLFormElement),
       input: requireElement("search-input", HTMLInputElement),
+      clearButton: requireElement("search-clear", HTMLButtonElement),
       panel: requireElement("search-panel", HTMLElement),
       list: requireElement("search-results", HTMLElement),
       message: requireElement("search-message", HTMLElement),

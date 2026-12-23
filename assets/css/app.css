@@ -407,6 +407,8 @@ body[data-daylight="night"] .hero {
   height: 100%;
   stroke: var(--hero-line);
   stroke-width: 0.8;
+  /* Leave the reading and its high/low caption on a quiet background. */
+  mask-image: linear-gradient(65deg, transparent 56%, black 76%);
 }
 .hero-stars {
   stroke-width: 1.5;
@@ -575,7 +577,6 @@ body[data-daylight="night"] .hero {
 }
 .zone {
   color: var(--hero-mint);
-  font-family: var(--font-numeric);
   letter-spacing: 0;
 }
 .zone:empty {
@@ -599,6 +600,7 @@ body[data-daylight="night"] .hero {
   overflow-wrap: anywhere;
 }
 .clock-weekday {
+  margin-inline-start: 0.5em;
   white-space: nowrap;
 }
 .status-row {
@@ -614,6 +616,7 @@ body[data-daylight="night"] .hero {
   font-size: 12px;
   overflow-wrap: anywhere;
   white-space: pre-line;
+  text-wrap: balance;
 }
 .status[data-tone="error"] {
   color: #ffd5cb;
@@ -650,6 +653,9 @@ body[data-daylight="night"] .hero {
   gap: 8px;
 }
 .detail {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   min-width: 0;
   padding: 11px 10px;
   border: 1px solid var(--divider);
@@ -663,6 +669,9 @@ body[data-daylight="night"] .hero {
   color: var(--text-subtle);
   font-size: 12px;
   line-height: 1.24;
+}
+.uv-label {
+  white-space: nowrap;
 }
 .metric-icon {
   flex: 0 0 18px;
@@ -693,14 +702,62 @@ body[data-daylight="night"] .hero {
   padding: 12px 4px;
   font-size: 14px;
   color: var(--text-subtle);
+  text-align: center;
+}
+.daily-card:has(.list-placeholder) .card-hint {
+  visibility: hidden;
 }
 
+.hourly-controls {
+  display: none;
+  gap: 6px;
+}
+@media (any-pointer: fine) {
+  .hourly-controls {
+    display: flex;
+  }
+  .hourly-swipe {
+    display: none;
+  }
+}
+.hourly-controls button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--surface-border);
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--tile);
+  cursor: pointer;
+}
+.hourly-controls button:enabled:hover {
+  background: var(--tile-hover);
+  border-color: var(--accent);
+}
+.hourly-controls button:disabled {
+  color: var(--text-subtle);
+  background: transparent;
+  opacity: 0.55;
+  cursor: default;
+}
+.hourly-controls svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 /* Inside the horizontal scroller, sequester hidden labels from page layout. */
 .hourly {
   position: relative;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: clamp(62px, 9vw, 72px);
+  min-height: 140px;
   gap: 7px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -709,14 +766,17 @@ body[data-daylight="night"] .hero {
   scrollbar-width: thin;
   scrollbar-color: var(--surface-border) transparent;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .hourly {
+    scroll-behavior: smooth;
+  }
+}
 .hourly:focus-visible {
   outline-offset: -1px;
 }
 /* A lone status message spans the strip instead of one narrow hour column. */
 .hourly:has(> .list-placeholder) {
   grid-auto-columns: 100%;
-  /* Hold an hour card's height while loading, so content below stays put. */
-  min-height: 140px;
   align-items: center;
 }
 .hour {
@@ -759,6 +819,7 @@ body[data-daylight="night"] .hero {
   white-space: nowrap;
 }
 .droplet {
+  flex: none;
   width: 10px;
   height: 10px;
   fill: currentColor;
@@ -790,6 +851,21 @@ body[data-daylight="night"] .hero {
   height: 34px;
   overflow: visible;
 }
+.hourly-trend-times {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  min-height: 1lh;
+  margin-top: 3px;
+  color: var(--text-subtle);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.trend-middle {
+  position: absolute;
+  left: var(--middle);
+  transform: translateX(-50%);
+}
 .trend-grid {
   stroke: var(--surface-border);
   stroke-width: 1;
@@ -813,10 +889,10 @@ body[data-daylight="night"] .hero {
 }
 .day {
   min-width: 0;
-  border: 1px solid transparent;
-  border-bottom-color: var(--divider);
-  border-radius: var(--radius-sm);
   font-variant-numeric: tabular-nums;
+}
+.day:not(:last-child) {
+  border-bottom: 1px solid var(--divider);
 }
 .day-toggle {
   min-width: 0;
@@ -824,12 +900,12 @@ body[data-daylight="night"] .hero {
 .day-summary {
   position: relative;
   display: grid;
-  grid-template-columns: 3.2em 23px 2.85em 2.28em minmax(19px, 1fr) 2.28em 14px;
+  grid-template-columns: 3.2em 23px 3.6em 2.6em minmax(19px, 1fr) 2.6em 14px;
   align-items: center;
   gap: 5px;
   min-height: 49px;
   padding: 4px 8px;
-  border-radius: inherit;
+  border-radius: var(--radius-sm);
   list-style: none;
   cursor: pointer;
   font-size: 14px;
@@ -947,6 +1023,42 @@ body[data-daylight="night"] .hero {
 }
 .search-input::placeholder {
   color: var(--text-subtle);
+}
+.search-input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.search-input:not(:placeholder-shown) {
+  padding-inline-end: 44px;
+}
+.search-input:placeholder-shown + .search-clear {
+  display: none;
+}
+.search-clear {
+  position: absolute;
+  inset: 1px 1px auto auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.search-clear svg {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: var(--tile);
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.search-clear:hover svg {
+  color: var(--accent);
+  background: var(--tile-hover);
 }
 .search-panel {
   position: absolute;
@@ -1106,7 +1218,7 @@ body[data-daylight="night"] .hero {
   }
 }
 
-@media (min-width: 560px) {
+@media (720px <= width < 940px) {
   .details {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -1116,19 +1228,20 @@ body[data-daylight="night"] .hero {
   .layout {
     grid-template-areas: "hero hourly" "conditions daily";
     grid-template-columns: minmax(0, 1fr) minmax(0, 0.95fr);
-    align-items: start;
-  }
-  .hero,
-  .hourly-card {
-    align-self: stretch;
   }
   .now {
     min-height: 151px;
   }
-  .hourly-card {
+  .hourly-card,
+  .conditions-card,
+  .daily-card {
     display: flex;
     flex-direction: column;
-    justify-content: center;
+  }
+  .daily:has(> .list-placeholder),
+  .hourly:has(> .list-placeholder) {
+    flex: 1;
+    align-items: center;
   }
   .hourly-card .card-heading {
     margin-bottom: 22px;
@@ -1143,20 +1256,27 @@ body[data-daylight="night"] .hero {
     width: 36px;
     height: 36px;
   }
+  .hourly-trend:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+  .hourly-trend-chart {
+    flex: 1;
+    min-height: 34px;
+  }
   .details {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    flex: 1;
+    grid-auto-rows: 1fr;
   }
   .detail {
-    padding: 12px 9px;
-  }
-  .detail dt {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 7px;
+    justify-content: center;
+    padding: 12px 16px;
   }
   .daily .day-summary {
-    grid-template-columns: 4.2em 27px 3.2em 2.45em minmax(34px, 1fr) 2.45em 16px;
+    grid-template-columns: 4.2em 27px 3.6em 2.6em minmax(34px, 1fr) 2.6em 16px;
     gap: 7px;
+    min-height: 51px;
   }
   .day-details {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1190,7 +1310,7 @@ body[data-daylight="night"] .hero {
     max-width: 76%;
   }
   .day-summary {
-    grid-template-columns: 3.1em 20px 2.65em 2.1em minmax(12px, 1fr) 2.1em 11px;
+    grid-template-columns: 3.1em 20px 3.55em 2.6em minmax(12px, 1fr) 2.6em 11px;
     gap: 4px;
     padding-inline: 4px;
     font-size: 13px;
@@ -1235,6 +1355,14 @@ body[data-daylight="night"] .hero {
   }
 }
 @media (forced-colors: active) {
+  .hourly-controls button:disabled {
+    color: GrayText;
+    opacity: 1;
+  }
+  .search-clear svg {
+    color: ButtonText;
+    border: 1px solid ButtonText;
+  }
   .card,
   .search-input,
   .icon-button,

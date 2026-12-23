@@ -24,7 +24,7 @@ describe("describeError", () => {
       describeError(new RequestError(kind, "x", { status }), online);
     assert.equal(message("timeout"), "天氣服務回應逾時，請稍後再試");
     assert.equal(message("network"), "無法連線到天氣服務，請檢查網路");
-    assert.equal(message("http", 503), "天氣服務暫時無法使用（HTTP 503）");
+    assert.equal(message("http", 503), "天氣服務暫時無法使用（HTTP\u00a0503）");
     assert.equal(message("parse"), "天氣資料格式異常，請稍後再試");
     assert.equal(describeError(new Error("boom"), online), t("error.unknown"));
   });
