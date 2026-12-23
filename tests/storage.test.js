@@ -72,6 +72,26 @@ describe("preferences storage", () => {
     });
   });
 
+  it("keeps the other tab's fields and refuses to overwrite a failed read", () => {
+    const store = memoryStore();
+    savePreferences(store, { place: tokyo });
+    savePreferences(store, { units: "imperial" });
+    const unreadable = { ...store, getItem: brokenStore.getItem };
+    assert.equal(savePreferences(unreadable, { units: "metric" }), false);
+    assert.deepEqual(loadPreferences(store), {
+      units: "imperial",
+      place: tokyo,
+    });
+    savePreferences(store, { place: null });
+    assert.deepEqual(loadPreferences(store), {
+      units: "imperial",
+      place: null,
+    });
+    store.setItem(STORAGE_KEY, "{");
+    assert.equal(savePreferences(store, { place: tokyo }), true);
+    assert.deepEqual(loadPreferences(store), { units: "metric", place: tokyo });
+  });
+
   it("ignores corrupt or tampered data", () => {
     const store = memoryStore();
     store.setItem(STORAGE_KEY, "{not json");

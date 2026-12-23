@@ -31,6 +31,7 @@ import { t } from "./i18n.js";
 import {
   FAVORITES_KEY,
   FAVORITES_LIMIT,
+  STORAGE_KEY,
   getBrowserStorage,
   loadFavorites,
   loadForecastCache,
@@ -205,7 +206,7 @@ export class App {
 
   /** @param {Place} place */
   selectCity(place) {
-    this.updatePreferences({ place });
+    void this.updatePreferences({ place });
     void this.showPlace(place);
     this.view.placeName.focus();
   }
@@ -361,15 +362,22 @@ export class App {
   }
 
   /** @param {Partial<Preferences>} changes */
-  updatePreferences(changes) {
+  async updatePreferences(changes) {
+    // Keep the current tab's selection and units independent of other tabs.
     this.preferences = { ...this.preferences, ...changes };
-    savePreferences(this.storage, this.preferences);
+    const write = () => savePreferences(this.storage, changes);
+    try {
+      if (navigator.locks) await navigator.locks.request(STORAGE_KEY, write);
+      else write();
+    } catch {
+      // Storage or lock access can be blocked. Keep the in-memory changes.
+    }
   }
 
   /** @param {UnitSystem} units */
   setUnits(units) {
     if (units === this.preferences.units) return;
-    this.updatePreferences({ units });
+    void this.updatePreferences({ units });
     this.view.renderUnits(units);
     void this.refresh();
   }
@@ -392,10 +400,14 @@ export class App {
     this.positionRequest?.abort();
     const controller = new AbortController();
     this.positionRequest = controller;
+    let savingPreferences;
     if (!previous) {
       this.place = null;
       this.forecast = null;
-      this.updatePreferences({ place: null });
+      // Only the explicit Locate button should forget a saved city.
+      savingPreferences = this.updatePreferences(
+        options.showFallbackWhileWaiting ? {} : { place: null },
+      );
       this.view.renderLocating();
       this.view.renderPending();
     }
@@ -448,6 +460,9 @@ export class App {
       notice = t(GEO_MESSAGES[kind], { name: place.name });
     }
     window.clearTimeout(fallbackTimer);
+    // Start GPS in the click handler, but finish forgetting the saved city
+    // before showing device mode, even if another tab held the storage lock.
+    if (savingPreferences) await savingPreferences;
     // The user may have picked a city while we were waiting.
     if (selection !== this.selection) return;
     this.nextLocationCheckAt = Date.now() + this.config.geolocationRecheckMs;
@@ -761,7 +776,7 @@ export class App {
   /** A failed update leaves the displayed numbers in their original units. */
   restoreUnits() {
     if (this.forecast && this.forecast.units !== this.preferences.units) {
-      this.updatePreferences({ units: this.forecast.units });
+      void this.updatePreferences({ units: this.forecast.units });
       this.view.renderUnits(this.forecast.units);
     }
   }

@@ -1359,3 +1359,35 @@ test("rejects a response that expired while the tab slept", async ({
   await expect(page.locator("#hourly-list > li.hour")).toHaveCount(0);
   await expect(page.locator("#daily-list > li.day")).toHaveCount(0);
 });
+
+test("merges preference changes from two tabs without changing either displayed city", async ({
+  page,
+  context,
+}) => {
+  const key = "time-weather:preferences:v1";
+  const saved = () =>
+    page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
+  await page.goto("./");
+  await expectForecastRendered(page);
+  const other = await context.newPage();
+  await other.route("https://**/*", (route) => route.abort());
+  await other.route(FORECAST, (route) =>
+    route.fulfill({ json: forecastResponse() }),
+  );
+  await other.goto("./");
+  await expectForecastRendered(other);
+  await searchTokyo(page);
+  await page.getByRole("option", { name: /東京/ }).click();
+  await expect.poll(saved).toMatchObject({ place: { name: "東京" } });
+  await other.locator("#units-imperial").click();
+  await expect(other.locator("#detail-feels")).toContainText("°F");
+  await expect.poll(saved, { timeout: 2000 }).toMatchObject({
+    units: "imperial",
+    place: { name: "東京" },
+  });
+  await expect(other.locator("#place-name")).toHaveText("台北（預設）");
+  await expect(page.locator("#place-name")).toHaveText("東京");
+  await page.locator("#locate-button").click();
+  await expect.poll(saved).toEqual({ units: "imperial", place: null });
+  await other.close();
+});
