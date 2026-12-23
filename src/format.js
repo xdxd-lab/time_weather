@@ -344,6 +344,7 @@ export function formatClock(now, locale, timeZone) {
  */
 export function formatDeviceTime(moment, locale) {
   return dateTimeFormatter(locale, {
+    timeZone: deviceTimeZone(),
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
@@ -357,6 +358,7 @@ export function formatDeviceTime(moment, locale) {
  */
 export function formatDeviceDateTime(moment, locale) {
   return dateTimeFormatter(locale, {
+    timeZone: deviceTimeZone(),
     month: "numeric",
     day: "numeric",
     hour: "2-digit",

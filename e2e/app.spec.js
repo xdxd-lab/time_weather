@@ -1604,3 +1604,33 @@ test.describe("time zone aliases", () => {
     });
   }
 });
+
+test.describe("device time zone changes", () => {
+  test.use({ timezoneId: "" });
+
+  test("updates the device clock and reclassifies the selected zone on return", async ({
+    page,
+    context,
+  }) => {
+    const cdp = await context.newCDPSession(page);
+    const changeZone = (timezoneId) =>
+      cdp.send("Emulation.setTimezoneOverride", { timezoneId });
+    await changeZone("Asia/Taipei");
+    await context.grantPermissions(["geolocation"]);
+    await ignorePermissionPrompt(page);
+    await page.goto("./");
+    const clock = page.locator("#clock-time");
+    await expect(clock).toHaveText("10:45:00");
+    await changeZone("Asia/Tokyo");
+    await returnToTab(page);
+    await expect(clock).toHaveText("11:45:00");
+    await answerPosition(page, 35.6895, 139.6917);
+    await expectForecastRendered(page);
+    await expect(page.locator("#clock-label")).toHaveText("現在時間");
+    await changeZone("Asia/Taipei");
+    await returnToTab(page);
+    await expect(page.locator("#clock-zone")).toHaveText("UTC+9");
+    await expect(clock).toHaveText("11:45:00");
+    await expect(page.locator("#status")).toContainText("10:45");
+  });
+});

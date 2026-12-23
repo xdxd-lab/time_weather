@@ -114,7 +114,7 @@ export class App {
     this.busy = false;
     this.deviceZone = deviceTimeZone();
     /** @type {ClockZone} */
-    this.clockZone = { remote: false, label: "" };
+    this.clockZone = { timeZone: this.deviceZone, remote: false, label: "" };
     /** @type {PlaceSearch | null} */
     this.search = null;
   }
@@ -251,6 +251,9 @@ export class App {
       // A remote zone's offset changes at its own DST transitions; recheck
       // once a minute instead of waiting for the next forecast refresh.
       const currentMinute = Math.floor(now.getTime() / 60_000);
+      if (returning || currentMinute !== minute) {
+        this.syncDeviceZone();
+      }
       if (currentMinute !== minute) {
         minute = currentMinute;
         this.updateZoneLabel(now);
@@ -630,7 +633,7 @@ export class App {
     const now = new Date();
     const zone = resolveTimeZone(timeZone);
     if (!zone || zone === resolveTimeZone(this.deviceZone)) {
-      this.clockZone = { remote: false, label: "" };
+      this.clockZone = { timeZone: this.deviceZone, remote: false, label: "" };
     } else {
       const fallback =
         fallbackOffsetSeconds === null
@@ -680,6 +683,26 @@ export class App {
       this.isRetryDue()
     ) {
       void this.refresh({ background: true });
+    }
+  }
+
+  // A cached Intl formatter keeps the zone it was created in. Check the
+  // device on return and once per minute, outside the per-second hot path.
+  syncDeviceZone() {
+    const zone = deviceTimeZone();
+    if (this.deviceZone === zone) return;
+    this.deviceZone = zone;
+    this.setClockZone(
+      this.forecast?.timezone ?? this.place?.timezone ?? zone,
+      this.forecast?.utcOffsetSeconds ?? null,
+    );
+    // Reformat the last update without replacing a warning or an error.
+    if (
+      this.forecast &&
+      !this.busy &&
+      this.view.status.dataset.tone === "info"
+    ) {
+      this.view.renderStatus(this.statusMessage());
     }
   }
 
