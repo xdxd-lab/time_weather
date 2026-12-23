@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 ### 新增
 
 - 可收藏最多 10 個搜尋到的城市，從頁首下方一鍵切換。同一瀏覽器的分頁會更新收藏列，改用目前位置仍保留收藏。
@@ -125,7 +127,8 @@
 - 新增嚴格的 Content Security Policy，移除所有行內腳本與樣式。
 - 送出的座標四捨五入至約 1 公里；不儲存裝置位置。
 
-[Unreleased]: https://github.com/xdxd-lab/time_weather/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/xdxd-lab/time_weather/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/xdxd-lab/time_weather/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/xdxd-lab/time_weather/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/xdxd-lab/time_weather/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/xdxd-lab/time_weather/compare/v1.1.0...v1.2.0
