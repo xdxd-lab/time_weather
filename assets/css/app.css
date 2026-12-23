@@ -649,6 +649,27 @@ body[data-daylight="night"] .hero {
   opacity: 0.67;
 }
 
+.not-found {
+  width: min(100% - 2 * var(--gutter), 540px);
+  margin: auto;
+  padding-block: clamp(36px, 8vw, 64px);
+  align-items: center;
+  text-align: center;
+  text-wrap: balance;
+}
+.not-found h1 {
+  font-size: clamp(26px, 5vw, 36px);
+  line-height: 1.2;
+}
+.not-found .button {
+  display: grid;
+  place-items: center;
+  margin-top: 12px;
+  padding-inline: 24px;
+  font-size: 16px;
+  text-decoration: none;
+}
+
 .details {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

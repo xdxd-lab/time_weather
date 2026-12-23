@@ -12,7 +12,8 @@
 
 ## 畫面與載入
 
-- 保持 `/time_weather/` 子路徑相容，資產用相對路徑。新增或移除 `src/main.js` 直接或間接匯入的模組時，同步更新 `index.html` 的 `modulepreload`，由 `tests/markup.test.js` 核對。
+- 首頁資產使用相對路徑。GitHub Pages 會在任意深度的網址送出 `404.html`，因此此頁的資產與首頁連結例外使用 `/time_weather/` 開頭的路徑，並保持無腳本。
+- 新增或移除 `src/main.js` 直接或間接匯入的模組時，同步更新 `index.html` 的 `modulepreload`，由 `tests/markup.test.js` 核對。
 - 不放寬 CSP，不加入行內腳本、樣式區塊或 `style` 屬性。動態樣式依 `src/ui/view.js` 的做法，用 `element.style.setProperty` 設定 CSS 變數。外部文字用 `textContent`。
 - 動態介面文字放在 `src/i18n.js`。備援原因獨立成行，保留狀態列的 `white-space: pre-line` 與地區列的最小行高，避免更新時推動下方內容。
 - 天氣數值用 `src/format.js` 的 `roundHalfAwayFromZero` 捨入，取整數時 2.5 取 3，−2.5 取 −3。

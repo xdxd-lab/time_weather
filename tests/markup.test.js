@@ -14,6 +14,19 @@ import { APP_CONFIG } from "../src/config.js";
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const html = await read("../index.html");
 
+describe("404.html", () => {
+  it("uses the same CSP and anchors its links at the Pages project root", async () => {
+    const page = await read("../404.html");
+    const policy = /Content-Security-Policy"\s+content="([^"]+)"/;
+    assert.equal(page.match(policy)?.[1], html.match(policy)?.[1]);
+    assert.doesNotMatch(page, /<script|<style|\sstyle=/i);
+    assert.match(page, /href="\/time_weather\/"/);
+    for (const [, path] of page.matchAll(/(?:src|href)="([^"]+)"/g)) {
+      assert.ok(path.startsWith("/time_weather/"));
+    }
+  });
+});
+
 describe("index.html", () => {
   it("contains every element the scripts look up by id", async () => {
     const sources = await Promise.all(

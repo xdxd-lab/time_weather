@@ -77,13 +77,11 @@ const server = createServer(async (request, response) => {
     return;
   }
   try {
-    const file = await resolveFile(pathname);
-    if (!file) {
-      sendText(response, 404, "Not found");
-      return;
-    }
+    // Like Pages, serve the error document at the original (possibly deep) URL.
+    const match = await resolveFile(pathname);
+    const file = match ?? join(ROOT, "404.html");
     const body = await readFile(file);
-    response.writeHead(200, {
+    response.writeHead(match ? 200 : 404, {
       "Content-Type":
         CONTENT_TYPES[extname(file)] ?? "application/octet-stream",
       "Cache-Control": "no-store",
