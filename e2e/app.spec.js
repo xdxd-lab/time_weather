@@ -1544,3 +1544,36 @@ test("reopens closed search results on Enter before selecting a city", async ({
   await input.press("Enter");
   await expect(page.locator("#place-name")).toHaveText("東京");
 });
+
+async function setVisibility(page, state) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+}
+
+test("refreshes a fresh forecast after reconnecting in a hidden tab", async ({
+  page,
+  api,
+}) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  await setVisibility(page, "hidden");
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await expect(page.locator("#status")).toContainText("目前離線");
+  expect(api.forecastRequests).toHaveLength(1);
+  await setVisibility(page, "visible");
+  await expect(page.locator("#status")).toContainText("最後更新");
+  expect(api.forecastRequests).toHaveLength(2);
+  await returnToTab(page);
+  await page.evaluate(() =>
+    navigator.permissions.query({ name: "geolocation" }),
+  );
+  expect(api.forecastRequests).toHaveLength(2);
+});

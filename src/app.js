@@ -101,6 +101,7 @@ export class App {
     this.positionRequest = null;
     this.nextLocationCheckAt = 0;
     this.deviceFixStale = false;
+    this.reconnectPending = false;
     /** Extra context for the status line, e.g. why the fallback is shown. */
     /** @type {string | null} */
     this.notice = null;
@@ -188,9 +189,8 @@ export class App {
     });
 
     window.addEventListener("online", () => {
-      // A request started while offline is doomed; refresh() replaces it.
-      if (this.busy && this.request) void this.refresh({ background: true });
-      else void this.refreshForeground();
+      this.reconnectPending = document.visibilityState !== "visible";
+      if (!this.reconnectPending) void this.refreshForeground();
     });
     void getLocationPermission().then((permission) => {
       permission?.addEventListener("change", () => {
@@ -205,6 +205,7 @@ export class App {
       });
     });
     window.addEventListener("offline", () => {
+      this.reconnectPending = false;
       view.renderStatus(t("status.offline"), "warning");
     });
   }
@@ -283,6 +284,11 @@ export class App {
     }, REFRESH_CHECK_MS);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
+        if (this.reconnectPending) {
+          this.reconnectPending = false;
+          void this.refreshForeground();
+          return;
+        }
         const estimated = this.forecast?.current.estimated && this.isRetryDue();
         void this.refreshForeground(
           estimated
@@ -338,7 +344,10 @@ export class App {
     ) {
       return;
     }
-    if (this.isOlderThan(ageMs)) void this.refresh({ background: true });
+    // Reconnection also supersedes a request started while offline.
+    if ((ageMs === 0 && this.request) || this.isOlderThan(ageMs)) {
+      void this.refresh({ background: true });
+    }
   }
 
   /**
