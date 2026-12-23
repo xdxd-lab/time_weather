@@ -1116,3 +1116,47 @@ test("keeps the last device forecast when a new fix fails", async ({
   await expectForecastRendered(page);
   await expect(page.locator("#status")).toContainText("上次位置");
 });
+
+async function returnToTab(page) {
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+}
+
+test("limits fallback retries and keeps Taipei visible during a background fix", async ({
+  page,
+  context,
+  api,
+}) => {
+  await page.clock.install({ time: new Date("2026-11-19T02:45:00Z") });
+  await context.grantPermissions(["geolocation"]);
+  await page.addInitScript(() => {
+    window.fixCalls = 0;
+    navigator.geolocation.getCurrentPosition = (success, fail) => {
+      if (++window.fixCalls <= 2) return fail({ code: 2 });
+      window.finishFix = () =>
+        success({ coords: { latitude: 22.63, longitude: 120.3 } });
+    };
+  });
+  await page.goto("./");
+  await expectForecastRendered(page);
+  const calls = () => page.evaluate(() => window.fixCalls);
+  expect(await calls()).toBe(2);
+  await returnToTab(page);
+  await returnToTab(page);
+  await page.evaluate(() =>
+    navigator.permissions.query({ name: "geolocation" }),
+  );
+  expect(await calls()).toBe(2);
+  await page.clock.fastForward(61_000);
+  await returnToTab(page);
+  await expect.poll(calls).toBe(3);
+  await returnToTab(page);
+  await expect(page.locator("#place-name")).toHaveText("台北（預設）");
+  await expectForecastRendered(page);
+  await page.evaluate(() => window.finishFix());
+  await expect(page.locator("#place-name")).toHaveText("目前位置");
+  await expectForecastRendered(page);
+  expect(await calls()).toBe(3);
+  expect(api.forecastRequests).toHaveLength(2);
+});

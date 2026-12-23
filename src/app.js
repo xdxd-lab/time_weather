@@ -94,6 +94,7 @@ export class App {
     this.request = null;
     /** @type {AbortController | null} */
     this.positionRequest = null;
+    this.nextLocationCheckAt = 0;
     /** Extra context for the status line, e.g. why the fallback is shown. */
     /** @type {string | null} */
     this.notice = null;
@@ -278,14 +279,16 @@ export class App {
   /**
    * Recover a temporary default after returning from phone Settings. Never
    * replace an explicitly selected city or automatically show another prompt.
+   * @param {number} [ageMs]
    * @returns {Promise<boolean>}
    */
-  async retryFallbackLocation() {
+  async retryFallbackLocation(ageMs = this.config.staleAfterMs) {
     if (
       document.visibilityState !== "visible" ||
       this.place?.source !== "default" ||
       this.preferences.place ||
-      this.positionRequest
+      this.positionRequest ||
+      Date.now() < this.nextLocationCheckAt
     ) {
       return false;
     }
@@ -298,16 +301,19 @@ export class App {
     ) {
       return false;
     }
-    void this.locate();
+    void this.locate({ keepPlace: true, backgroundAgeMs: ageMs });
     return true;
   }
 
   /** @param {number} [ageMs] */
   async refreshForeground(ageMs = 0) {
+    const selection = this.selection;
     if (
       document.visibilityState !== "visible" ||
       this.busy ||
-      (await this.retryFallbackLocation())
+      (await this.retryFallbackLocation(ageMs)) ||
+      this.selection !== selection ||
+      document.visibilityState !== "visible"
     ) {
       return;
     }
@@ -351,9 +357,12 @@ export class App {
   /**
    * Shows the device's position, or the default place if it is unavailable.
    * A refresh keeps the displayed location until a different fix arrives.
-   * @param {{ showFallbackWhileWaiting?: boolean, keepPlace?: boolean }} [options] On first visit,
-   *   show the default place if the position takes a while (e.g. the
-   *   permission prompt is ignored), then switch when it arrives.
+   * @param {object} [options]
+   * @param {boolean} [options.showFallbackWhileWaiting] Show a temporary
+   *   default if the initial permission prompt goes unanswered.
+   * @param {boolean} [options.keepPlace] Preserve the current forecast.
+   * @param {number} [options.backgroundAgeMs] Refresh unchanged places only
+   *   if the forecast is at least this old on a background check.
    */
   async locate(options = {}) {
     const previous = options.keepPlace ? this.place : null;
@@ -371,7 +380,9 @@ export class App {
       this.view.renderPending();
     }
     this.setBusy(true);
-    this.view.renderStatus(t("status.locating"));
+    if (options.backgroundAgeMs === undefined) {
+      this.view.renderStatus(t("status.locating"));
+    }
     /** @type {number | undefined} */
     let fallbackTimer;
     if (options.showFallbackWhileWaiting) {
@@ -394,6 +405,7 @@ export class App {
     let place;
     /** @type {string | null} */
     let notice = null;
+    let retryDelay = 0;
     try {
       const position = await getFreshDevicePosition({
         timeoutMs: this.config.geolocationTimeoutMs,
@@ -413,12 +425,18 @@ export class App {
     } catch (error) {
       const kind =
         error instanceof GeolocationError ? error.kind : "unavailable";
+      // A permission grant should recover a denial immediately. Repeated
+      // provider failures, however, must not restart GPS on every tab switch.
+      if (kind === "unavailable" || kind === "timeout") {
+        retryDelay = this.config.geolocationRecheckMs;
+      }
       place = this.config.defaultPlace;
       notice = t(GEO_MESSAGES[kind], { name: place.name });
     }
     window.clearTimeout(fallbackTimer);
     // The user may have picked a city while we were waiting.
     if (selection !== this.selection) return;
+    this.nextLocationCheckAt = Date.now() + retryDelay;
     this.positionRequest = null;
     if (previous) {
       if (
@@ -442,7 +460,18 @@ export class App {
       ) {
         this.place = place;
         this.notice = notice;
-        await this.refresh();
+        if (
+          options.backgroundAgeMs !== undefined &&
+          this.forecast?.units === this.preferences.units &&
+          Date.now() - this.fetchedAt < options.backgroundAgeMs
+        ) {
+          this.setBusy(false);
+          this.view.renderStatus(this.statusMessage());
+          return;
+        }
+        await this.refresh({
+          background: options.backgroundAgeMs !== undefined,
+        });
         return;
       }
     }
