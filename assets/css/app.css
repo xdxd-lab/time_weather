@@ -407,6 +407,8 @@ body[data-daylight="night"] .hero {
   height: 100%;
   stroke: var(--hero-line);
   stroke-width: 0.8;
+  /* Leave the reading and its high/low caption on a quiet background. */
+  mask-image: linear-gradient(65deg, transparent 56%, black 76%);
 }
 .hero-stars {
   stroke-width: 1.5;
@@ -575,7 +577,6 @@ body[data-daylight="night"] .hero {
 }
 .zone {
   color: var(--hero-mint);
-  font-family: var(--font-numeric);
   letter-spacing: 0;
 }
 .zone:empty {
@@ -599,6 +600,7 @@ body[data-daylight="night"] .hero {
   overflow-wrap: anywhere;
 }
 .clock-weekday {
+  margin-inline-start: 0.5em;
   white-space: nowrap;
 }
 .status-row {
@@ -663,6 +665,9 @@ body[data-daylight="night"] .hero {
   color: var(--text-subtle);
   font-size: 12px;
   line-height: 1.24;
+}
+.uv-label {
+  white-space: nowrap;
 }
 .metric-icon {
   flex: 0 0 18px;
@@ -759,6 +764,7 @@ body[data-daylight="night"] .hero {
   white-space: nowrap;
 }
 .droplet {
+  flex: none;
   width: 10px;
   height: 10px;
   fill: currentColor;
@@ -813,10 +819,10 @@ body[data-daylight="night"] .hero {
 }
 .day {
   min-width: 0;
-  border: 1px solid transparent;
-  border-bottom-color: var(--divider);
-  border-radius: var(--radius-sm);
   font-variant-numeric: tabular-nums;
+}
+.day:not(:last-child) {
+  border-bottom: 1px solid var(--divider);
 }
 .day-toggle {
   min-width: 0;
@@ -824,12 +830,12 @@ body[data-daylight="night"] .hero {
 .day-summary {
   position: relative;
   display: grid;
-  grid-template-columns: 3.2em 23px 2.85em 2.28em minmax(19px, 1fr) 2.28em 14px;
+  grid-template-columns: 3.2em 23px 3.6em 2.6em minmax(19px, 1fr) 2.6em 14px;
   align-items: center;
   gap: 5px;
   min-height: 49px;
   padding: 4px 8px;
-  border-radius: inherit;
+  border-radius: var(--radius-sm);
   list-style: none;
   cursor: pointer;
   font-size: 14px;
@@ -1106,7 +1112,7 @@ body[data-daylight="night"] .hero {
   }
 }
 
-@media (min-width: 560px) {
+@media (720px <= width < 940px) {
   .details {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -1119,16 +1125,17 @@ body[data-daylight="night"] .hero {
     align-items: start;
   }
   .hero,
-  .hourly-card {
+  .hourly-card,
+  .conditions-card {
     align-self: stretch;
   }
   .now {
     min-height: 151px;
   }
-  .hourly-card {
+  .hourly-card,
+  .conditions-card {
     display: flex;
     flex-direction: column;
-    justify-content: center;
   }
   .hourly-card .card-heading {
     margin-bottom: 22px;
@@ -1143,20 +1150,28 @@ body[data-daylight="night"] .hero {
     width: 36px;
     height: 36px;
   }
+  .hourly-trend:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+  .hourly-trend-chart {
+    flex: 1;
+    min-height: 34px;
+  }
   .details {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    flex: 1;
+    grid-auto-rows: 1fr;
   }
   .detail {
-    padding: 12px 9px;
-  }
-  .detail dt {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 7px;
+    display: grid;
+    align-content: center;
+    padding: 12px 16px;
   }
   .daily .day-summary {
-    grid-template-columns: 4.2em 27px 3.2em 2.45em minmax(34px, 1fr) 2.45em 16px;
+    grid-template-columns: 4.2em 27px 3.6em 2.6em minmax(34px, 1fr) 2.6em 16px;
     gap: 7px;
+    min-height: 51px;
   }
   .day-details {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1190,7 +1205,7 @@ body[data-daylight="night"] .hero {
     max-width: 76%;
   }
   .day-summary {
-    grid-template-columns: 3.1em 20px 2.65em 2.1em minmax(12px, 1fr) 2.1em 11px;
+    grid-template-columns: 3.1em 20px 3.55em 2.6em minmax(12px, 1fr) 2.6em 11px;
     gap: 4px;
     padding-inline: 4px;
     font-size: 13px;

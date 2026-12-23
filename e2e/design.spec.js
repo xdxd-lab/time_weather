@@ -77,6 +77,72 @@ test("draws an hourly temperature trend and hides it without enough readings", a
   await expect(page.locator("#hourly-trend")).toBeHidden();
 });
 
+for (const width of [320, 360, 390]) {
+  test(`keeps the full rain icon and extreme temperatures apart at ${width}px`, async ({
+    page,
+  }) => {
+    const data = forecastResponse();
+    data.daily.temperature_2m_min[0] = -12;
+    data.daily.temperature_2m_max[0] = 104;
+    await page.route("https://api.open-meteo.com/v1/forecast?**", (route) =>
+      route.fulfill({ json: data }),
+    );
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("./");
+    const row = page.locator(".day-summary").first();
+    await expect(row.locator(".day-pop")).toContainText("100%");
+    const drop = await row.locator(".droplet").boundingBox();
+    expect(drop?.width).toBe(10);
+    const fits = await row.evaluate((summary) => {
+      const cells = Array.from(summary.children);
+      return cells.every((cell, index) => {
+        const next = cells[index + 1] ?? summary;
+        const edge = next.getBoundingClientRect();
+        return (
+          cell.scrollWidth <= cell.clientWidth &&
+          cell.getBoundingClientRect().right <=
+            (next === summary ? edge.right : edge.left)
+        );
+      });
+    });
+    expect(fits).toBe(true);
+  });
+}
+
+test("aligns desktop cards and keeps pressure and wind on one line", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 960 });
+  await page.goto("./");
+  await expect(page.locator("#daily-list .day")).toHaveCount(7);
+  await expect(page.locator("#place-region")).toHaveText("台北市・台灣");
+  await expect(page.locator(".conditions-card")).toContainText(
+    "今日最高紫外線指數",
+  );
+  for (const selector of ["#detail-pressure", "#detail-wind"]) {
+    const lines = await page.locator(selector).evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return new Set([...range.getClientRects()].map((rect) => rect.top)).size;
+    });
+    expect(lines).toBe(1);
+  }
+  const heading = await page
+    .locator(".hourly-card .card-heading")
+    .boundingBox();
+  const card = await page.locator(".hourly-card").boundingBox();
+  expect(heading.y - card.y).toBeLessThan(28);
+  const left = page.locator(".conditions-card");
+  const right = page.locator(".daily-card");
+  expect((await left.boundingBox()).height).toBe(
+    (await right.boundingBox()).height,
+  );
+  await page.locator(".day-summary").first().click();
+  expect((await left.boundingBox()).height).toBe(
+    (await right.boundingBox()).height,
+  );
+});
+
 for (const [width, scheme] of [
   [320, "light"],
   [390, "dark"],
