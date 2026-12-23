@@ -95,6 +95,7 @@ export class App {
     /** @type {AbortController | null} */
     this.positionRequest = null;
     this.nextLocationCheckAt = 0;
+    this.deviceFixStale = false;
     /** Extra context for the status line, e.g. why the fallback is shown. */
     /** @type {string | null} */
     this.notice = null;
@@ -185,7 +186,14 @@ export class App {
     });
     void getLocationPermission().then((permission) => {
       permission?.addEventListener("change", () => {
-        if (permission.state === "granted") void this.retryFallbackLocation();
+        // Only an actual permission change bypasses the provider cooldown.
+        // The OS may deny a fix while the site still reports "granted".
+        this.nextLocationCheckAt = 0;
+        if (permission.state === "granted") {
+          void this.recheckLocation();
+        } else if (this.place?.source === "device") {
+          this.stopDeviceUpdates();
+        }
       });
     });
     window.addEventListener("offline", () => {
@@ -233,7 +241,7 @@ export class App {
     /** @type {number | undefined} */
     let timer;
     let minute = -1;
-    const tick = () => {
+    const tick = (returning = false) => {
       if (document.visibilityState !== "visible") return;
       const now = new Date();
       // A remote zone's offset changes at its own DST transitions; recheck
@@ -242,7 +250,8 @@ export class App {
       if (currentMinute !== minute) {
         minute = currentMinute;
         this.updateZoneLabel(now);
-        this.catchUp(now);
+        // The visibility handler checks the location before fetching weather.
+        this.catchUp(now, returning);
       }
       this.view.renderClock(now, this.clockZone);
       // Re-align to the next whole second so the display never drifts.
@@ -253,7 +262,7 @@ export class App {
     document.addEventListener("visibilitychange", () => {
       window.clearTimeout(timer);
       timer = undefined;
-      tick();
+      tick(true);
     });
     tick();
   }
@@ -271,21 +280,27 @@ export class App {
     }, REFRESH_CHECK_MS);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
-        void this.refreshForeground(staleAfterMs);
+        const estimated = this.forecast?.current.estimated && this.isRetryDue();
+        void this.refreshForeground(
+          estimated
+            ? Math.min(staleAfterMs, MIN_CATCH_UP_REFRESH_AGE_MS)
+            : staleAfterMs,
+        );
       }
     });
   }
 
   /**
-   * Recover a temporary default after returning from phone Settings. Never
-   * replace an explicitly selected city or automatically show another prompt.
+   * Recover a temporary default or check whether the device has moved.
+   * Never replace an explicitly selected city or trigger another prompt.
    * @param {number} [ageMs]
    * @returns {Promise<boolean>}
    */
-  async retryFallbackLocation(ageMs = this.config.staleAfterMs) {
+  async recheckLocation(ageMs = this.config.staleAfterMs) {
     if (
       document.visibilityState !== "visible" ||
-      this.place?.source !== "default" ||
+      !this.place ||
+      this.place.source === "search" ||
       this.preferences.place ||
       this.positionRequest ||
       Date.now() < this.nextLocationCheckAt
@@ -295,11 +310,15 @@ export class App {
     const selection = this.selection;
     const permission = await getLocationPermission();
     if (
-      permission?.state !== "granted" ||
       selection !== this.selection ||
       document.visibilityState !== "visible"
     ) {
       return false;
+    }
+    if (permission?.state !== "granted") {
+      if (this.place.source !== "device") return false;
+      this.stopDeviceUpdates();
+      return true;
     }
     void this.locate({ keepPlace: true, backgroundAgeMs: ageMs });
     return true;
@@ -310,8 +329,7 @@ export class App {
     const selection = this.selection;
     if (
       document.visibilityState !== "visible" ||
-      this.busy ||
-      (await this.retryFallbackLocation(ageMs)) ||
+      (await this.recheckLocation(ageMs)) ||
       this.selection !== selection ||
       document.visibilityState !== "visible"
     ) {
@@ -405,7 +423,6 @@ export class App {
     let place;
     /** @type {string | null} */
     let notice = null;
-    let retryDelay = 0;
     try {
       const position = await getFreshDevicePosition({
         timeoutMs: this.config.geolocationTimeoutMs,
@@ -425,30 +442,22 @@ export class App {
     } catch (error) {
       const kind =
         error instanceof GeolocationError ? error.kind : "unavailable";
-      // A permission grant should recover a denial immediately. Repeated
-      // provider failures, however, must not restart GPS on every tab switch.
-      if (kind === "unavailable" || kind === "timeout") {
-        retryDelay = this.config.geolocationRecheckMs;
-      }
       place = this.config.defaultPlace;
       notice = t(GEO_MESSAGES[kind], { name: place.name });
     }
     window.clearTimeout(fallbackTimer);
     // The user may have picked a city while we were waiting.
     if (selection !== this.selection) return;
-    this.nextLocationCheckAt = Date.now() + retryDelay;
+    this.nextLocationCheckAt = Date.now() + this.config.geolocationRecheckMs;
     this.positionRequest = null;
+    this.deviceFixStale = false;
     if (previous) {
       if (
         previous.source === "device" &&
         place.source === "default" &&
         this.forecast
       ) {
-        // Never send the old coordinates after a failed permission/fix check.
-        this.notice = t("geo.previous");
-        this.restoreUnits();
-        this.view.renderStatus(this.statusMessage(), "warning");
-        this.setBusy(false);
+        this.stopDeviceUpdates();
         return;
       }
       // Match the actual coordinates used by the forecast API, not GPS jitter.
@@ -482,6 +491,25 @@ export class App {
       return;
     }
     await this.showPlace(place, notice);
+  }
+
+  /** Keep the last readings, but never send this fix again after losing access. */
+  stopDeviceUpdates() {
+    this.deviceFixStale = true;
+    this.selection++;
+    this.positionRequest?.abort();
+    this.positionRequest = null;
+    this.request?.abort();
+    this.request = null;
+    this.setBusy(false);
+    this.restoreUnits();
+    if (this.forecast) {
+      this.notice = t("geo.previous");
+      this.view.renderStatus(this.statusMessage(), "warning");
+    } else {
+      const place = this.config.defaultPlace;
+      void this.showPlace(place, t("geo.unavailable", { name: place.name }));
+    }
   }
 
   /**
@@ -600,8 +628,9 @@ export class App {
    * so "now" and "today" stay true between refreshes. A new local day also
    * triggers a refresh, because today's high/low and sunrise have changed.
    * @param {Date} now
+   * @param {boolean} returning Foreground refresh handles the network work.
    */
-  catchUp(now) {
+  catchUp(now, returning) {
     const forecast = this.forecast;
     const place = this.place;
     if (!forecast || !place) return;
@@ -614,6 +643,7 @@ export class App {
     const newDay = caught.daily[0].date !== forecast.daily[0].date;
     if (
       (newDay || caught.current.estimated) &&
+      !returning &&
       !this.busy &&
       Date.now() - this.fetchedAt >= MIN_CATCH_UP_REFRESH_AGE_MS &&
       this.isRetryDue()
@@ -643,8 +673,12 @@ export class App {
    */
   async refresh(options = {}) {
     const place = this.place;
-    // Only the temporary default can be on screen while a position is pending.
+    // A retained device fix may be obsolete. Wait for the new coordinates.
     if (!place || (this.positionRequest && place.source !== "default")) return;
+    if (place.source === "device" && this.deviceFixStale) {
+      this.restoreUnits();
+      return;
+    }
     this.request?.abort();
     const controller = new AbortController();
     this.request = controller;

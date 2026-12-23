@@ -44,7 +44,7 @@ export const APP_CONFIG = Object.freeze({
    * after this long (an unanswered prompt can take the whole guard time).
    */
   geolocationFallbackDelayMs: 1_500,
-  /** Minimum interval between automatic attempts to recover a missing fix. */
+  /** Minimum interval between automatic device position checks. */
   geolocationRecheckMs: 60_000,
   /** Refresh the forecast in the background at this interval. */
   refreshIntervalMs: 15 * 60_000,

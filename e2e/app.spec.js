@@ -1160,3 +1160,132 @@ test("limits fallback retries and keeps Taipei visible during a background fix",
   expect(await calls()).toBe(3);
   expect(api.forecastRequests).toHaveLength(2);
 });
+
+test("throttles provider denials even when the site reports granted", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["geolocation"]);
+  await page.addInitScript(() => {
+    window.fixCalls = 0;
+    navigator.geolocation.getCurrentPosition = (_, fail) => {
+      window.fixCalls++;
+      fail({ code: 1 });
+    };
+  });
+  await page.goto("./");
+  await expectForecastRendered(page);
+  await returnToTab(page);
+  await returnToTab(page);
+  await page.evaluate(() =>
+    navigator.permissions.query({ name: "geolocation" }),
+  );
+  expect(await page.evaluate(() => window.fixCalls)).toBe(1);
+});
+
+test("stops sending old device coordinates after location access is revoked", async ({
+  page,
+  context,
+  api,
+}) => {
+  await page.clock.install({ time: new Date("2026-11-19T02:45:00Z") });
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 22.627, longitude: 120.301 });
+  await page.goto("./");
+  await expectForecastRendered(page);
+  await context.clearPermissions();
+  await page.clock.fastForward(11 * 60_000);
+  await returnToTab(page);
+  await expect(page.locator("#status")).toContainText("上次位置", {
+    timeout: 2000,
+  });
+  await page.clock.fastForward(5 * 60_000);
+  // It is now 11:01. The retained forecast has advanced by one hour.
+  await expect(page.locator("#hourly-list > li.hour")).toHaveCount(23);
+  await expect(page.locator("#condition-text")).toContainText("預報推估");
+  expect(api.forecastRequests).toHaveLength(1);
+  await context.setGeolocation({ latitude: 24.147, longitude: 120.674 });
+  await context.grantPermissions(["geolocation"]);
+  await expect
+    .poll(() => api.forecastRequests.at(-1)?.searchParams.get("latitude"))
+    .toBe("24.15");
+});
+
+test("rechecks the device on return and clears old numbers only after moving", async ({
+  page,
+  context,
+  api,
+}) => {
+  await page.clock.install({ time: new Date("2026-11-19T02:45:00Z") });
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 22.627, longitude: 120.301 });
+  await page.goto("./");
+  await expectForecastRendered(page);
+  await page.evaluate(() => {
+    window.fixCalls = 0;
+    navigator.geolocation.getCurrentPosition = (success) => {
+      window.fixCalls++;
+      window.finishFix = () =>
+        success({ coords: { latitude: 24.147, longitude: 120.674 } });
+    };
+  });
+  await page.clock.fastForward(61_000);
+  const calls = () => page.evaluate(() => window.fixCalls);
+  await returnToTab(page);
+  await expect.poll(calls, { timeout: 2000 }).toBe(1);
+  await expectForecastRendered(page);
+  const { promise, resolve } = Promise.withResolvers();
+  await page.route(FORECAST, async (route) => {
+    await promise;
+    await route.fallback();
+  });
+  try {
+    const next = page.waitForRequest(FORECAST);
+    await page.evaluate(() => window.finishFix());
+    expect(new URL((await next).url()).searchParams.get("latitude")).toBe(
+      "24.15",
+    );
+    await expect(page.locator("#temperature")).toHaveText("--°");
+  } finally {
+    resolve();
+  }
+  await expectForecastRendered(page);
+  await returnToTab(page);
+  await page.evaluate(() =>
+    navigator.permissions.query({ name: "geolocation" }),
+  );
+  expect(await calls()).toBe(1);
+  expect(api.forecastRequests).toHaveLength(2);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    "24.14",
+  );
+});
+
+test("a city selection supersedes a pending foreground fix", async ({
+  page,
+  context,
+  api,
+}) => {
+  await page.clock.install({ time: new Date("2026-11-19T02:45:00Z") });
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 22.627, longitude: 120.301 });
+  await page.goto("./");
+  await expectForecastRendered(page);
+  await page.evaluate(() => {
+    navigator.geolocation.getCurrentPosition = (success) => {
+      window.finishFix = () =>
+        success({ coords: { latitude: 24.147, longitude: 120.674 } });
+    };
+  });
+  await page.clock.fastForward(61_000);
+  await returnToTab(page);
+  await page.waitForFunction(() => typeof window.finishFix === "function");
+  await searchTokyo(page);
+  await page.getByRole("option", { name: /東京/ }).click();
+  await expectForecastRendered(page);
+  await page.evaluate(() => window.finishFix());
+  await expect(page.locator("#place-name")).toHaveText("東京");
+  expect(
+    api.forecastRequests.map((url) => url.searchParams.get("latitude")),
+  ).toEqual(["22.63", "35.69"]);
+});
