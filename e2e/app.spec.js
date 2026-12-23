@@ -1391,3 +1391,29 @@ test("merges preference changes from two tabs without changing either displayed 
   await expect.poll(saved).toEqual({ units: "imperial", place: null });
   await other.close();
 });
+
+test("reopens closed search results on Enter before selecting a city", async ({
+  page,
+  api,
+}) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  const input = page.locator("#search-input");
+  await searchTokyo(page);
+  await input.press("ArrowDown");
+  await input.press("Escape");
+  await expect(page.locator("#search-panel")).toBeHidden();
+  await input.press("Enter");
+  expect(await page.locator("#place-name").innerText()).toBe("台北（預設）");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-expanded", "true");
+  await expect(input).toHaveAttribute(
+    "aria-activedescendant",
+    "search-option-1",
+  );
+  expect(api.geocodingRequests).toHaveLength(1);
+  expect(api.forecastRequests).toHaveLength(1);
+  await input.press("ArrowUp");
+  await input.press("Enter");
+  await expect(page.locator("#place-name")).toHaveText("東京");
+});

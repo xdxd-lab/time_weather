@@ -214,6 +214,11 @@ export class PlaceSearch {
     const hasFreshResults =
       this.results.length > 0 && query === this.resultsQuery;
     if (hasFreshResults) {
+      if (!this.isOpen) {
+        this.open();
+        this.setActive(this.activeIndex);
+        return;
+      }
       this.select(Math.max(this.activeIndex, 0));
       return;
     }
