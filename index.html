@@ -45,7 +45,8 @@
     <link rel="stylesheet" href="assets/css/app.css" />
     <!-- Warm the forecast API connection while the scripts load. -->
     <link rel="preconnect" href="https://api.open-meteo.com" crossorigin />
-    <script type="module" src="src/main.js"></script>
+    <!-- Restore the local favorites row before the first layout is painted. -->
+    <script type="module" src="src/main.js" blocking="render"></script>
     <!-- Fetch the whole module graph in parallel instead of one import level
          per round trip (no build step bundles it). Kept in sync by
          tests/markup.test.js. -->
@@ -158,6 +159,11 @@
       </div>
     </header>
 
+    <div id="favorites" class="favorites" role="group" aria-labelledby="favorites-label" hidden>
+      <span id="favorites-label" class="favorites-label"></span>
+      <div id="favorite-list" class="favorite-list"></div>
+    </div>
+
     <main id="main" class="layout" tabindex="-1">
       <section
         id="hero"
@@ -184,8 +190,16 @@
         <div class="now">
           <div class="now-main">
             <p class="hero-kicker"><span></span>目前天氣</p>
-            <h2 id="place-name" class="place-name" tabindex="-1">正在取得位置…</h2>
+            <div class="place-heading">
+              <h2 id="place-name" class="place-name" tabindex="-1">正在取得位置…</h2>
+              <button id="favorite-toggle" class="favorite-toggle" type="button" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m12 2 3 6.3 7 .9-5.1 4.9 1.3 7-6.2-3.4-6.2 3.4 1.3-7L2 9.2l7-.9Z" />
+                </svg>
+              </button>
+            </div>
             <p id="place-region" class="place-region"></p>
+            <p id="favorite-message" class="favorite-message" role="status"></p>
             <div class="now-reading">
               <p id="temperature" class="temperature">--°</p>
               <div class="now-caption">

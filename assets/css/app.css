@@ -154,6 +154,7 @@ input {
 }
 
 .topbar,
+.favorites,
 .layout,
 .footer {
   width: min(100% - 2 * var(--gutter), 1160px);
@@ -199,6 +200,61 @@ input {
   gap: 8px;
   min-width: 0;
   flex: 1 1 420px;
+}
+.favorites:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.favorites-label {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.favorite-list {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.favorite-city {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: none;
+  max-width: min(100%, 18rem);
+  min-height: 44px;
+  padding: 7px 14px;
+  border: 1px solid var(--surface-border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.favorite-city:hover {
+  background: var(--tile-hover);
+}
+.favorite-city[aria-current="true"] {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: var(--accent);
+}
+.favorite-city[aria-current="true"]::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 11px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
 }
 .layout {
   flex: 1;
@@ -388,10 +444,50 @@ body[data-daylight="night"] .hero {
   background: currentColor;
   box-shadow: 0 0 0 4px rgb(186 240 207 / 0.13);
 }
+.place-heading {
+  display: flex;
+  align-items: center;
+  max-width: 68%;
+  gap: 6px;
+}
+.favorite-toggle {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-block: -7px;
+  padding: 10px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--hero-ink);
+  cursor: pointer;
+}
+.favorite-toggle:hover {
+  background: var(--hero-line);
+}
+.favorite-toggle:focus-visible {
+  outline-color: var(--hero-mint);
+}
+.favorite-toggle svg {
+  display: block;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  fill: none;
+}
+.favorite-toggle[aria-pressed="true"] svg {
+  color: #ffda87;
+  fill: currentColor;
+}
+.favorite-message:not(:empty) {
+  margin-top: 6px;
+  font-size: 14px;
+  color: #ffe1a2;
+}
 .place-name {
   /* Hug the text so the focus ring after a search matches the name. */
   width: fit-content;
-  max-width: 68%;
+  min-width: 0;
   font-size: clamp(25px, 5.4vw, 37px);
   font-weight: 770;
   line-height: 1.15;
@@ -1082,7 +1178,7 @@ body[data-daylight="night"] .hero {
   .hero-art {
     width: 80%;
   }
-  .place-name {
+  .place-heading {
     max-width: 76%;
   }
   .day-summary {

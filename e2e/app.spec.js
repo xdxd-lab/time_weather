@@ -759,3 +759,271 @@ for (const width of [360, 1280]) {
     expect(lineCounts).toEqual([1, 1]);
   });
 }
+
+test.describe("favorite cities", () => {
+  const key = "time-weather:favorites:v1";
+  const preferences = "time-weather:preferences:v1";
+  const tokyo = {
+    id: "geo-1850147",
+    name: "東京",
+    latitude: 35.69,
+    longitude: 139.69,
+    region: "東京都",
+    country: "日本",
+    timezone: "Asia/Tokyo",
+    source: "search",
+  };
+  const osaka = {
+    ...tokyo,
+    id: "geo-1853909",
+    name: "大阪",
+    region: "大阪府",
+    latitude: 34.69,
+    longitude: 135.5,
+  };
+
+  async function seed(page, cities, place = null) {
+    await page.addInitScript(
+      ({ key, cities, preferences, place }) => {
+        if (sessionStorage.getItem("seeded")) return;
+        sessionStorage.setItem("seeded", "true");
+        localStorage.setItem(key, JSON.stringify(cities));
+        localStorage.setItem(
+          preferences,
+          JSON.stringify({ units: "metric", place }),
+        );
+      },
+      { key, cities, preferences, place },
+    );
+  }
+
+  test("adds a search result, restores it, switches by keyboard and removes without leaving", async ({
+    page,
+    api,
+  }) => {
+    await page.goto("./");
+    await expectForecastRendered(page);
+    const toggle = page.locator("#favorite-toggle");
+    const row = page.locator("#favorites");
+    const name = page.locator("#place-name");
+    await expect(toggle).toBeHidden();
+    await expect(row).toBeHidden();
+    await searchTokyo(page);
+    await page.getByRole("option", { name: /東京/ }).click();
+    await expectForecastRendered(page);
+    await expect(name).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAccessibleName("將東京加入收藏");
+    await page.keyboard.press("Space");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    const button = row.getByRole("button", { name: "東京" });
+    await expect(button).toHaveAttribute("aria-current", "true");
+    expect(api.forecastRequests).toHaveLength(2);
+    await page.reload();
+    await expect(button).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+    await searchTokyo(page);
+    await page.getByRole("option", { name: /台北市/ }).click();
+    await expect(name).toHaveText("台北市");
+    await expect(button).not.toHaveAttribute("aria-current", "true");
+    await button.press("Enter");
+    await expect(name).toBeFocused();
+    await expect(name).toHaveText("東京");
+    await expectForecastRendered(page);
+    await expect(toggle).toHaveAccessibleName("將東京移出收藏");
+    await toggle.click();
+    await expect(row).toBeHidden();
+    await expect(name).toHaveText("東京");
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await page.reload();
+    await expect(name).toHaveText("東京");
+    await expect(row).toBeHidden();
+  });
+
+  test("clears old values and ignores a slow forecast after a second favorite wins", async ({
+    page,
+  }) => {
+    await seed(page, [tokyo, osaka]);
+    await page.goto("./");
+    await expectForecastRendered(page);
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    const firstDone = Promise.withResolvers();
+    await page.route(FORECAST, async (route) => {
+      const lat = new URL(route.request().url()).searchParams.get("latitude");
+      const data = forecastResponse();
+      data.current.temperature_2m = lat === "35.69" ? 23 : 31;
+      await (lat === "35.69" ? first : second).promise;
+      await route.fulfill({ json: data });
+      if (lat === "35.69") firstDone.resolve();
+    });
+    const row = page.locator("#favorites");
+    const started = page.waitForRequest((req) =>
+      req.url().includes("latitude=35.69"),
+    );
+    await row.getByText("東京").click();
+    await started;
+    await expect(page.locator("#temperature")).toHaveText("--°");
+    await row.getByText("大阪").click();
+    await expect(page.locator("#place-name")).toHaveText("大阪");
+    await expect(page.locator("#temperature")).toHaveText("--°");
+    second.resolve();
+    await expect(page.locator("#temperature")).toHaveText("31°");
+    first.resolve();
+    await firstDone.promise;
+    await expect(page.locator("#place-name")).toHaveText("大阪");
+    await expect(page.locator("#temperature")).toHaveText("31°");
+  });
+
+  test("a favorite wins over a late fix and survives switching back to device mode", async ({
+    page,
+    api,
+  }) => {
+    await seed(page, [tokyo]);
+    await ignorePermissionPrompt(page);
+    await page.goto("./");
+    const button = page.locator("#favorites").getByText("東京");
+    await button.click();
+    await expectForecastRendered(page);
+    await answerPosition(page, 22.63, 120.3);
+    await expect(page.locator("#place-name")).toHaveText("東京");
+    expect(api.forecastRequests).toHaveLength(1);
+    await page.locator("#locate-button").click();
+    await expect(page.locator("#favorite-toggle")).toBeHidden();
+    await answerPosition(page, 22.63, 120.3);
+    await expect(page.locator("#place-name")).toHaveText("目前位置");
+    await expect(button).toBeVisible();
+    await expect(button).not.toHaveAttribute("aria-current", "true");
+    const stored = await page.evaluate(
+      ({ key, preferences }) => ({
+        cities: JSON.parse(localStorage.getItem(key)),
+        place: JSON.parse(localStorage.getItem(preferences)).place,
+      }),
+      { key, preferences },
+    );
+    expect(stored).toEqual({ cities: [tokyo], place: null });
+  });
+
+  test("distinguishes namesakes and explains a full list without replacing a city", async ({
+    page,
+    api,
+  }) => {
+    const cities = Array.from({ length: 10 }, (_, i) => ({
+      ...osaka,
+      id: "geo-" + i,
+      latitude: 34 + i / 10,
+      region: i === 0 ? "大阪市" : "大阪府",
+    }));
+    cities[2].latitude = 34.101;
+    await seed(page, cities, tokyo);
+    await page.goto("./");
+    await expectForecastRendered(page);
+    const buttons = page.locator("#favorite-list button");
+    await expect(buttons).toHaveCount(10);
+    await expect(buttons.first()).toContainText("大阪市");
+    await expect(buttons.nth(1)).toContainText("34.10, 135.50");
+    expect(new Set(await buttons.allTextContents()).size).toBe(10);
+    await page.locator("#favorite-toggle").click();
+    await expect(page.locator("#favorite-message")).toContainText(
+      "最多可收藏 10 個城市",
+    );
+    await expect(page.locator("#favorite-toggle")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(
+      await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key),
+    ).toEqual(cities);
+    expect(api.forecastRequests).toHaveLength(1);
+  });
+
+  test("reveals the active city in a narrow row without scrolling the page", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 780 });
+    const cities = Array.from({ length: 9 }, (_, i) => ({
+      ...osaka,
+      id: "geo-" + i,
+      name: "城市" + i,
+    }));
+    await seed(page, cities, tokyo);
+    await page.goto("./");
+    await page.locator("#favorite-toggle").click();
+    const current = page.locator('#favorite-list [aria-current="true"]');
+    await expect(current).toHaveText("東京");
+    await expect(current).toBeInViewport({ ratio: 0.99 });
+    await page.reload();
+    await expect(current).toBeInViewport({ ratio: 0.99 });
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test("does not claim success when the browser rejects favorite writes", async ({
+    page,
+  }) => {
+    await seed(page, [], tokyo);
+    await page.goto("./");
+    await page.evaluate((k) => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name === k) throw new DOMException("Full", "QuotaExceededError");
+        set.call(this, name, value);
+      };
+    }, key);
+    await page.locator("#favorite-toggle").click();
+    await expect(page.locator("#favorite-message")).toContainText(
+      "無法儲存收藏",
+    );
+    await expect(page.locator("#favorites")).toBeHidden();
+    await expect(page.locator("#favorite-toggle")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  test("merges concurrent edits in two tabs and reacts to removal and clear", async ({
+    page,
+    context,
+  }) => {
+    await seed(page, [], tokyo);
+    await page.goto("./");
+    await expectForecastRendered(page);
+    const other = await context.newPage();
+    await other.route("https://**/*", (route) => route.abort());
+    await other.route(FORECAST, (route) =>
+      route.fulfill({ json: forecastResponse() }),
+    );
+    await other.addInitScript(
+      ({ preferences, osaka }) => {
+        localStorage.setItem(
+          preferences,
+          JSON.stringify({ units: "metric", place: osaka }),
+        );
+      },
+      { preferences, osaka },
+    );
+    await other.goto("./");
+    await expectForecastRendered(other);
+    await Promise.all(
+      [page, other].map((tab) => tab.locator("#favorite-toggle").click()),
+    );
+    for (const tab of [page, other]) {
+      await expect(tab.locator("#favorite-list button")).toHaveCount(2);
+      await expect(tab.locator("#favorite-toggle")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    }
+    await other.locator("#favorite-toggle").click();
+    await expect(page.locator("#favorite-list button")).toHaveText(["東京"]);
+    await expect(other.locator("#place-name")).toHaveText("大阪");
+    await other.evaluate(() => localStorage.clear());
+    await expect(page.locator("#favorites")).toBeHidden();
+    await expect(page.locator("#favorite-toggle")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await other.close();
+  });
+});

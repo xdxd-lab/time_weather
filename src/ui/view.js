@@ -3,7 +3,10 @@
  * own beyond element references, and it never fetches data.
  */
 
-import { describePlaceRegion } from "../api/geocoding.js";
+import {
+  describePlaceRegion,
+  describeSearchResults,
+} from "../api/geocoding.js";
 import {
   PLACEHOLDER,
   formatClock,
@@ -51,6 +54,14 @@ export class WeatherView {
     this.clockDate = requireElement("clock-date", HTMLElement);
     this.placeName = requireElement("place-name", HTMLElement);
     this.placeRegion = requireElement("place-region", HTMLElement);
+    this.favorites = requireElement("favorites", HTMLElement);
+    this.favoriteList = requireElement("favorite-list", HTMLElement);
+    this.favoriteToggle = requireElement("favorite-toggle", HTMLButtonElement);
+    this.favoriteMessage = requireElement("favorite-message", HTMLElement);
+    setText(
+      requireElement("favorites-label", HTMLElement),
+      t("favorites.label"),
+    );
     this.conditionIcon = requireElement("condition-icon", HTMLElement);
     this.conditionText = requireElement("condition-text", HTMLElement);
     this.temperature = requireElement("temperature", HTMLElement);
@@ -97,6 +108,77 @@ export class WeatherView {
     setText(this.clockZone, zone.label);
   }
 
+  /** @param {Place[]} places */
+  renderFavorites(places) {
+    const focused = document.activeElement;
+    const focusId =
+      focused instanceof HTMLButtonElement &&
+      this.favoriteList.contains(focused)
+        ? focused.dataset.id
+        : undefined;
+    const regions = describeSearchResults(places);
+    const labels = places.map((place, index) => {
+      const duplicate = places.some(
+        (other) => other.id !== place.id && other.name === place.name,
+      );
+      return duplicate && regions[index]
+        ? `${place.name}・${regions[index]}`
+        : place.name;
+    });
+    const buttons = places.map((place, index) => {
+      // Distinct GeoNames records can even share rounded coordinates.
+      const text = labels[index];
+      const label =
+        labels.indexOf(text) === labels.lastIndexOf(text)
+          ? text
+          : `${text} · ${place.id}`;
+      const button = createElement("button", "favorite-city", label);
+      button.type = "button";
+      button.dataset.id = place.id;
+      return button;
+    });
+    this.favoriteList.replaceChildren(...buttons);
+    this.favorites.hidden = buttons.length === 0;
+    if (focusId) {
+      const target = buttons.find((button) => button.dataset.id === focusId);
+      (target ?? buttons[0] ?? this.placeName).focus();
+    }
+  }
+
+  /** @param {Place | null} place */
+  renderFavoriteState(place) {
+    const city = place?.source === "search" ? place : null;
+    let active;
+    for (const button of this.favoriteList.querySelectorAll("button")) {
+      if (button.dataset.id === city?.id) {
+        active = button;
+        button.setAttribute("aria-current", "true");
+      } else {
+        button.removeAttribute("aria-current");
+      }
+    }
+    setText(this.favoriteMessage, "");
+    this.favoriteToggle.hidden = !city;
+    if (!city) return;
+    // Reveal the selected chip without changing the page's vertical position
+    // or scrolling a different keyboard-focused chip out of view.
+    const list = this.favoriteList;
+    if (active && !list.contains(document.activeElement)) {
+      const bounds = list.getBoundingClientRect();
+      const item = active.getBoundingClientRect();
+      if (item.left < bounds.left) list.scrollLeft += item.left - bounds.left;
+      if (item.right > bounds.right) {
+        list.scrollLeft += item.right - bounds.right;
+      }
+    }
+    const label = t(active ? "favorites.remove" : "favorites.add", {
+      name: city.name,
+    });
+    this.favoriteToggle.title = label;
+    this.favoriteToggle.setAttribute("aria-label", label);
+    this.favoriteToggle.setAttribute("aria-pressed", String(Boolean(active)));
+  }
+
   /** @param {Place} place */
   renderPlace(place) {
     const name =
@@ -105,12 +187,14 @@ export class WeatherView {
         : place.name;
     setText(this.placeName, name);
     setText(this.placeRegion, describePlaceRegion(place));
+    this.renderFavoriteState(place);
   }
 
   /** Shown while waiting for the device's position. */
   renderLocating() {
     setText(this.placeName, t("place.locating"));
     setText(this.placeRegion, "");
+    this.renderFavoriteState(null);
   }
 
   /**
