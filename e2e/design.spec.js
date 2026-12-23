@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { forecastResponse } from "../tests/helpers/fixtures.js";
 
 test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-19T02:45:00Z"));
   await page.route(
     (url) => url.protocol.startsWith("http") && url.hostname !== "127.0.0.1",
     (route) => route.abort(),

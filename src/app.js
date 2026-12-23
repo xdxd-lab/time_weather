@@ -8,6 +8,7 @@ import {
   catchUpForecast,
   fetchForecastData,
   parseForecast,
+  roundCoordinate,
 } from "./api/forecast.js";
 import { searchPlaces } from "./api/geocoding.js";
 import { isAbortError } from "./api/http.js";
@@ -30,6 +31,7 @@ import { t } from "./i18n.js";
 import {
   FAVORITES_KEY,
   FAVORITES_LIMIT,
+  STORAGE_KEY,
   getBrowserStorage,
   loadFavorites,
   loadForecastCache,
@@ -66,6 +68,8 @@ const REFRESH_CHECK_MS = 60_000;
 /** Data younger than this is not refetched just because the hour changed. */
 const MIN_CATCH_UP_REFRESH_AGE_MS = 5 * 60_000;
 
+class ExpiredForecastError extends Error {}
+
 /**
  * @param {string} status
  * @param {string | null} notice
@@ -93,6 +97,8 @@ export class App {
     this.request = null;
     /** @type {AbortController | null} */
     this.positionRequest = null;
+    this.nextLocationCheckAt = 0;
+    this.deviceFixStale = false;
     /** Extra context for the status line, e.g. why the fallback is shown. */
     /** @type {string | null} */
     this.notice = null;
@@ -132,7 +138,7 @@ export class App {
       if (this.place?.source === "search" || this.positionRequest) {
         void this.refresh();
       } else {
-        void this.locate();
+        void this.locate({ keepPlace: true });
       }
     });
     view.locateButton.addEventListener("click", () => void this.locate());
@@ -183,7 +189,14 @@ export class App {
     });
     void getLocationPermission().then((permission) => {
       permission?.addEventListener("change", () => {
-        if (permission.state === "granted") void this.retryFallbackLocation();
+        // Only an actual permission change bypasses the provider cooldown.
+        // The OS may deny a fix while the site still reports "granted".
+        this.nextLocationCheckAt = 0;
+        if (permission.state === "granted") {
+          void this.recheckLocation();
+        } else if (this.place?.source === "device") {
+          this.stopDeviceUpdates();
+        }
       });
     });
     window.addEventListener("offline", () => {
@@ -193,7 +206,7 @@ export class App {
 
   /** @param {Place} place */
   selectCity(place) {
-    this.updatePreferences({ place });
+    void this.updatePreferences({ place });
     void this.showPlace(place);
     this.view.placeName.focus();
   }
@@ -231,7 +244,7 @@ export class App {
     /** @type {number | undefined} */
     let timer;
     let minute = -1;
-    const tick = () => {
+    const tick = (returning = false) => {
       if (document.visibilityState !== "visible") return;
       const now = new Date();
       // A remote zone's offset changes at its own DST transitions; recheck
@@ -240,7 +253,8 @@ export class App {
       if (currentMinute !== minute) {
         minute = currentMinute;
         this.updateZoneLabel(now);
-        this.catchUp(now);
+        // The visibility handler checks the location before fetching weather.
+        this.catchUp(now, returning);
       }
       this.view.renderClock(now, this.clockZone);
       // Re-align to the next whole second so the display never drifts.
@@ -251,7 +265,7 @@ export class App {
     document.addEventListener("visibilitychange", () => {
       window.clearTimeout(timer);
       timer = undefined;
-      tick();
+      tick(true);
     });
     tick();
   }
@@ -269,44 +283,58 @@ export class App {
     }, REFRESH_CHECK_MS);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
-        void this.refreshForeground(staleAfterMs);
+        const estimated = this.forecast?.current.estimated && this.isRetryDue();
+        void this.refreshForeground(
+          estimated
+            ? Math.min(staleAfterMs, MIN_CATCH_UP_REFRESH_AGE_MS)
+            : staleAfterMs,
+        );
       }
     });
   }
 
   /**
-   * Recover a temporary default after returning from phone Settings. Never
-   * replace an explicitly selected city or automatically show another prompt.
+   * Recover a temporary default or check whether the device has moved.
+   * Never replace an explicitly selected city or trigger another prompt.
+   * @param {number} [ageMs]
    * @returns {Promise<boolean>}
    */
-  async retryFallbackLocation() {
+  async recheckLocation(ageMs = this.config.staleAfterMs) {
     if (
       document.visibilityState !== "visible" ||
-      this.place?.source !== "default" ||
+      !this.place ||
+      this.place.source === "search" ||
       this.preferences.place ||
-      this.positionRequest
+      this.positionRequest ||
+      Date.now() < this.nextLocationCheckAt
     ) {
       return false;
     }
     const selection = this.selection;
     const permission = await getLocationPermission();
     if (
-      permission?.state !== "granted" ||
       selection !== this.selection ||
       document.visibilityState !== "visible"
     ) {
       return false;
     }
-    void this.locate();
+    if (permission?.state !== "granted") {
+      if (this.place.source !== "device") return false;
+      this.stopDeviceUpdates();
+      return true;
+    }
+    void this.locate({ keepPlace: true, backgroundAgeMs: ageMs });
     return true;
   }
 
   /** @param {number} [ageMs] */
   async refreshForeground(ageMs = 0) {
+    const selection = this.selection;
     if (
       document.visibilityState !== "visible" ||
-      this.busy ||
-      (await this.retryFallbackLocation())
+      (await this.recheckLocation(ageMs)) ||
+      this.selection !== selection ||
+      document.visibilityState !== "visible"
     ) {
       return;
     }
@@ -334,40 +362,59 @@ export class App {
   }
 
   /** @param {Partial<Preferences>} changes */
-  updatePreferences(changes) {
+  async updatePreferences(changes) {
+    // Keep the current tab's selection and units independent of other tabs.
     this.preferences = { ...this.preferences, ...changes };
-    savePreferences(this.storage, this.preferences);
+    const write = () => savePreferences(this.storage, changes);
+    try {
+      if (navigator.locks) await navigator.locks.request(STORAGE_KEY, write);
+      else write();
+    } catch {
+      // Storage or lock access can be blocked. Keep the in-memory changes.
+    }
   }
 
   /** @param {UnitSystem} units */
   setUnits(units) {
     if (units === this.preferences.units) return;
-    this.updatePreferences({ units });
+    void this.updatePreferences({ units });
     this.view.renderUnits(units);
     void this.refresh();
   }
 
   /**
    * Shows the device's position, or the default place if it is unavailable.
-   * Forgets any saved place, because the user chose "my location".
-   * @param {{ showFallbackWhileWaiting?: boolean }} [options] On first visit,
-   *   show the default place if the position takes a while (e.g. the
-   *   permission prompt is ignored), then switch when it arrives.
+   * A refresh keeps the displayed location until a different fix arrives.
+   * @param {object} [options]
+   * @param {boolean} [options.showFallbackWhileWaiting] Show a temporary
+   *   default if the initial permission prompt goes unanswered.
+   * @param {boolean} [options.keepPlace] Preserve the current forecast.
+   * @param {number} [options.backgroundAgeMs] Refresh unchanged places only
+   *   if the forecast is at least this old on a background check.
    */
   async locate(options = {}) {
+    const previous = options.keepPlace ? this.place : null;
     const selection = ++this.selection;
     this.request?.abort();
     this.request = null;
     this.positionRequest?.abort();
     const controller = new AbortController();
     this.positionRequest = controller;
-    this.place = null;
-    this.forecast = null;
-    this.updatePreferences({ place: null });
-    this.view.renderLocating();
-    this.view.renderPending();
+    let savingPreferences;
+    if (!previous) {
+      this.place = null;
+      this.forecast = null;
+      // Only the explicit Locate button should forget a saved city.
+      savingPreferences = this.updatePreferences(
+        options.showFallbackWhileWaiting ? {} : { place: null },
+      );
+      this.view.renderLocating();
+      this.view.renderPending();
+    }
     this.setBusy(true);
-    this.view.renderStatus(t("status.locating"));
+    if (options.backgroundAgeMs === undefined) {
+      this.view.renderStatus(t("status.locating"));
+    }
     /** @type {number | undefined} */
     let fallbackTimer;
     if (options.showFallbackWhileWaiting) {
@@ -413,9 +460,47 @@ export class App {
       notice = t(GEO_MESSAGES[kind], { name: place.name });
     }
     window.clearTimeout(fallbackTimer);
+    // Start GPS in the click handler, but finish forgetting the saved city
+    // before showing device mode, even if another tab held the storage lock.
+    if (savingPreferences) await savingPreferences;
     // The user may have picked a city while we were waiting.
     if (selection !== this.selection) return;
+    this.nextLocationCheckAt = Date.now() + this.config.geolocationRecheckMs;
     this.positionRequest = null;
+    this.deviceFixStale = false;
+    if (previous) {
+      if (
+        previous.source === "device" &&
+        place.source === "default" &&
+        this.forecast
+      ) {
+        this.stopDeviceUpdates();
+        return;
+      }
+      // Match the actual coordinates used by the forecast API, not GPS jitter.
+      if (
+        previous.source === place.source &&
+        roundCoordinate(previous.latitude) ===
+          roundCoordinate(place.latitude) &&
+        roundCoordinate(previous.longitude) === roundCoordinate(place.longitude)
+      ) {
+        this.place = place;
+        this.notice = notice;
+        if (
+          options.backgroundAgeMs !== undefined &&
+          this.forecast?.units === this.preferences.units &&
+          Date.now() - this.fetchedAt < options.backgroundAgeMs
+        ) {
+          this.setBusy(false);
+          this.view.renderStatus(this.statusMessage());
+          return;
+        }
+        await this.refresh({
+          background: options.backgroundAgeMs !== undefined,
+        });
+        return;
+      }
+    }
     if (place === this.place && (this.forecast || this.busy)) {
       // The default is already on screen; only the explanation changes.
       this.notice = notice;
@@ -423,6 +508,25 @@ export class App {
       return;
     }
     await this.showPlace(place, notice);
+  }
+
+  /** Keep the last readings, but never send this fix again after losing access. */
+  stopDeviceUpdates() {
+    this.deviceFixStale = true;
+    this.selection++;
+    this.positionRequest?.abort();
+    this.positionRequest = null;
+    this.request?.abort();
+    this.request = null;
+    this.setBusy(false);
+    this.restoreUnits();
+    if (this.forecast) {
+      this.notice = t("geo.previous");
+      this.view.renderStatus(this.statusMessage(), "warning");
+    } else {
+      const place = this.config.defaultPlace;
+      void this.showPlace(place, t("geo.unavailable", { name: place.name }));
+    }
   }
 
   /**
@@ -541,13 +645,26 @@ export class App {
    * so "now" and "today" stay true between refreshes. A new local day also
    * triggers a refresh, because today's high/low and sunrise have changed.
    * @param {Date} now
+   * @param {boolean} returning Foreground refresh handles the network work.
    */
-  catchUp(now) {
+  catchUp(now, returning) {
     const forecast = this.forecast;
     const place = this.place;
     if (!forecast || !place) return;
     const caught = catchUpForecast(forecast, now.getTime());
-    if (!caught || caught.hourly[0].time === forecast.hourly[0].time) return;
+    if (!caught) {
+      // No hour or day remains to label "now" or "today". A failed
+      // replacement must not bring the expired readings back on screen.
+      this.forecast = null;
+      this.fetchedAt = 0;
+      this.view.renderUnavailable();
+      this.view.renderStatus(t("status.expired"), "warning");
+      if (!returning && !this.busy && this.isRetryDue()) {
+        void this.refresh({ background: true });
+      }
+      return;
+    }
+    if (caught.hourly[0].time === forecast.hourly[0].time) return;
     this.forecast = caught;
     this.view.renderForecast(caught, place);
     // An estimate should be short-lived: fetch real observations, unless the
@@ -555,6 +672,7 @@ export class App {
     const newDay = caught.daily[0].date !== forecast.daily[0].date;
     if (
       (newDay || caught.current.estimated) &&
+      !returning &&
       !this.busy &&
       Date.now() - this.fetchedAt >= MIN_CATCH_UP_REFRESH_AGE_MS &&
       this.isRetryDue()
@@ -584,8 +702,12 @@ export class App {
    */
   async refresh(options = {}) {
     const place = this.place;
-    // Only the temporary default can be on screen while a position is pending.
+    // A retained device fix may be obsolete. Wait for the new coordinates.
     if (!place || (this.positionRequest && place.source !== "default")) return;
+    if (place.source === "device" && this.deviceFixStale) {
+      this.restoreUnits();
+      return;
+    }
     this.request?.abort();
     const controller = new AbortController();
     this.request = controller;
@@ -605,7 +727,7 @@ export class App {
     }
 
     try {
-      const { forecast, data } = await fetchForecastData(place, {
+      const { forecast: response, data } = await fetchForecastData(place, {
         units: this.preferences.units,
         forecastDays: this.config.forecastDays,
         hourlySlots: this.config.hourlySlots,
@@ -614,8 +736,12 @@ export class App {
         signal: controller.signal,
       });
       if (controller !== this.request) return;
+      // A response started before sleep may span an hour or a day boundary.
+      const receivedAt = Date.now();
+      const forecast = catchUpForecast(response, receivedAt);
+      if (!forecast) throw new ExpiredForecastError();
       this.forecast = forecast;
-      this.fetchedAt = Date.now();
+      this.fetchedAt = receivedAt;
       this.failures = 0;
       this.setClockZone(forecast.timezone, forecast.utcOffsetSeconds);
       this.view.renderForecast(forecast, place);
@@ -626,13 +752,12 @@ export class App {
       console.error("[time-weather] Forecast request failed:", error);
       this.failures += 1;
       this.failedAt = Date.now();
-      // Keep the unit buttons truthful: the data on screen is still in the
-      // old units, so switch the selection back.
-      if (this.forecast && this.forecast.units !== this.preferences.units) {
-        this.updatePreferences({ units: this.forecast.units });
-        this.view.renderUnits(this.forecast.units);
-      }
-      const parts = [describeError(error)];
+      this.restoreUnits();
+      const parts = [
+        error instanceof ExpiredForecastError
+          ? t("status.expired")
+          : describeError(error),
+      ];
       if (this.forecast) {
         parts.push(t("status.stale", { time: this.staleTime() }));
       } else {
@@ -645,6 +770,14 @@ export class App {
         this.request = null;
         this.setBusy(false);
       }
+    }
+  }
+
+  /** A failed update leaves the displayed numbers in their original units. */
+  restoreUnits() {
+    if (this.forecast && this.forecast.units !== this.preferences.units) {
+      void this.updatePreferences({ units: this.forecast.units });
+      this.view.renderUnits(this.forecast.units);
     }
   }
 

@@ -156,14 +156,9 @@ export function sanitizePreferences(value) {
   return preferences;
 }
 
-/**
- * @param {KeyValueStore | null} storage
- * @returns {Preferences}
- */
-export function loadPreferences(storage) {
-  if (!storage) return defaultPreferences();
+/** @param {string | null} raw */
+function parsePreferences(raw) {
   try {
-    const raw = storage.getItem(STORAGE_KEY);
     return raw ? sanitizePreferences(JSON.parse(raw)) : defaultPreferences();
   } catch {
     return defaultPreferences();
@@ -172,18 +167,31 @@ export function loadPreferences(storage) {
 
 /**
  * @param {KeyValueStore | null} storage
- * @param {Preferences} preferences
+ * @returns {Preferences}
+ */
+export function loadPreferences(storage) {
+  try {
+    return storage
+      ? parsePreferences(storage.getItem(STORAGE_KEY))
+      : defaultPreferences();
+  } catch {
+    return defaultPreferences();
+  }
+}
+
+/**
+ * Merge only the fields the user changed. If the read fails, do not
+ * replace another tab's preferences with this tab's defaults.
+ * @param {KeyValueStore | null} storage
+ * @param {Partial<Preferences>} changes
  * @returns {boolean} Whether the preferences were written.
  */
-export function savePreferences(storage, preferences) {
+export function savePreferences(storage, changes) {
   if (!storage) return false;
-  const place =
-    preferences.place?.source === "search" ? preferences.place : null;
   try {
-    storage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ units: preferences.units, place }),
-    );
+    const latest = parsePreferences(storage.getItem(STORAGE_KEY));
+    const updated = sanitizePreferences({ ...latest, ...changes });
+    storage.setItem(STORAGE_KEY, JSON.stringify(updated));
     return true;
   } catch {
     return false;
