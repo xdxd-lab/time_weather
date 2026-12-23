@@ -16,6 +16,24 @@ import { createElement, setText } from "./dom.js";
 
 /** @typedef {import("../types.js").Place} Place */
 
+// Only offer a second query after an empty response. Appending 市 can
+// resolve to a different country, so leave the choice to the user.
+const ENGLISH_QUERIES = new Map([
+  ["大阪", "Osaka"],
+  ["札幌", "Sapporo"],
+  ["廣島", "Hiroshima"],
+  ["首爾", "Seoul"],
+  ["台北", "Taipei"],
+  ["臺北", "Taipei"],
+  ["台中", "Taichung"],
+  ["廣州", "Guangzhou"],
+  ["厦门", "Xiamen"],
+  ["廈門", "Xiamen"],
+  ["重慶", "Chongqing"],
+  ["纽约", "New York"],
+  ["胡志明市", "Ho Chi Minh City"],
+]);
+
 /**
  * @typedef {object} PlaceSearchOptions
  * @property {HTMLFormElement} form
@@ -36,6 +54,8 @@ export class PlaceSearch {
     this.results = [];
     this.activeIndex = -1;
     this.resultsQuery = "";
+    /** @type {string | undefined} */
+    this.alternative = undefined;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     this.debounceTimer = undefined;
     /** @type {{ query: string, controller: AbortController } | null} */
@@ -117,11 +137,17 @@ export class PlaceSearch {
       const places = await this.options.search(query, controller.signal);
       if (!isCurrent()) return;
       this.setResults(places, query);
-      this.showMessage(
-        places.length > 0
-          ? t("search.count", { count: places.length })
-          : t("search.empty", { query }),
-      );
+      if (this.alternative) {
+        this.showMessage(
+          t("search.alternative", { query, name: this.alternative }),
+        );
+      } else {
+        this.showMessage(
+          places.length > 0
+            ? t("search.count", { count: places.length })
+            : t("search.empty", { query }),
+        );
+      }
     } catch (error) {
       if (isAbortError(error) || !isCurrent()) return;
       this.setResults([], "");
@@ -138,6 +164,8 @@ export class PlaceSearch {
   setResults(places, query) {
     this.results = places;
     this.resultsQuery = query;
+    this.alternative =
+      places.length === 0 ? ENGLISH_QUERIES.get(query) : undefined;
     const regions = describeSearchResults(places);
     const items = places.map((place, index) => {
       const item = createElement("li", "search-option");
@@ -211,12 +239,20 @@ export class PlaceSearch {
     // form; that Enter only confirmed the text, so do not pick a result.
     if (performance.now() - this.composedAt < 50) return;
     const query = normalizeQuery(this.options.input.value);
-    const hasFreshResults =
-      this.results.length > 0 && query === this.resultsQuery;
-    if (hasFreshResults) {
+    if (
+      query === this.resultsQuery &&
+      (this.results.length || this.alternative)
+    ) {
       if (!this.isOpen) {
         this.open();
         this.setActive(this.activeIndex);
+        return;
+      }
+      if (this.alternative) {
+        const name = this.alternative;
+        this.options.input.value = name;
+        this.setResults([], "");
+        void this.run(name);
         return;
       }
       this.select(Math.max(this.activeIndex, 0));

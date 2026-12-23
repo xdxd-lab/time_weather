@@ -1736,3 +1736,75 @@ test("replaces waiting with the refusal while Taipei is loading", async ({
   await expect(status).toContainText("未允許定位");
   expect(api.forecastRequests).toHaveLength(1);
 });
+
+test("offers an explicit English search for an empty Osaka result", async ({
+  page,
+  api,
+}) => {
+  await page.route(GEOCODING, (route) => {
+    const url = new URL(route.request().url());
+    api.geocodingRequests.push(url);
+    const results =
+      url.searchParams.get("name") === "Osaka"
+        ? [
+            {
+              id: 1853909,
+              name: "大阪市",
+              country: "日本",
+              latitude: 34.694,
+              longitude: 135.501,
+            },
+          ]
+        : [];
+    return route.fulfill({ json: { results } });
+  });
+  await page.goto("./");
+  const input = page.locator("#search-input");
+  await input.fill("大阪");
+  await expect(page.locator("#search-message")).toContainText("Osaka");
+  expect(api.geocodingRequests).toHaveLength(1);
+  await input.press("Escape");
+  await input.press("Enter");
+  await expect(page.locator("#search-panel")).toBeVisible();
+  expect(api.geocodingRequests).toHaveLength(1);
+  await input.press("Enter");
+  await expect(page.getByRole("option")).toContainText("大阪市");
+  expect(
+    api.geocodingRequests.map((url) => url.searchParams.get("name")),
+  ).toEqual(["大阪", "Osaka"]);
+  await input.press("Enter");
+  await expect(page.locator("#place-name")).toHaveText("大阪市");
+});
+
+test("discards a late English alternative when another query takes over", async ({
+  page,
+}) => {
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route(GEOCODING, async (route) => {
+    const name = new URL(route.request().url()).searchParams.get("name");
+    if (name === "大阪") return route.fulfill({ json: {} });
+    if (name !== "Osaka") return route.fallback();
+    await pending;
+    return route.fulfill({ json: {} });
+  });
+  await page.goto("./");
+  const input = page.locator("#search-input");
+  await input.fill("大阪");
+  await expect(page.locator("#search-message")).toContainText("Osaka");
+  const started = page.waitForRequest(
+    (r) => new URL(r.url()).searchParams.get("name") === "Osaka",
+  );
+  await input.press("Enter");
+  await started;
+  const cancelled = page.waitForEvent(
+    "requestfailed",
+    (r) => new URL(r.url()).searchParams.get("name") === "Osaka",
+  );
+  await searchTokyo(page);
+  release();
+  await cancelled;
+  await expect(page.getByRole("option").first()).toContainText("東京");
+});
