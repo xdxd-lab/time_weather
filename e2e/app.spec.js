@@ -577,6 +577,8 @@ test("moves the hourly strip forward when the hour changes", async ({
   ).toHaveText("現在");
   // "Now" is a forecast, marked as such, with no stale observations...
   await expect(page.locator("#condition-text")).toContainText("（預報推估）");
+  await expect(page.locator("#temperature")).toHaveText("16°");
+  await expect(page.locator(".hour-temp").first()).toHaveText("16°");
   await expect(page.locator("#detail-humidity")).toHaveText("--");
   // ...and the app tried to replace it with real data, keeping the error.
   expect(api.forecastRequests.length).toBeGreaterThan(before);

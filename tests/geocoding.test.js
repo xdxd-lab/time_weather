@@ -31,6 +31,47 @@ describe("buildSearchUrl", () => {
 });
 
 describe("parseSearchResults", () => {
+  it("uses short Traditional Chinese country names and preserves API fallbacks", () => {
+    const results = [
+      "US",
+      "gb",
+      "HK",
+      "MO",
+      "TW",
+      "USA",
+      "XX",
+      "ZZ",
+      undefined,
+    ].map((country_code) => ({
+      name: "City",
+      country_code,
+      country: "原文",
+      admin1: "地區",
+      latitude: 1,
+      longitude: 2,
+    }));
+    const places = parseSearchResults({ results });
+    assert.deepEqual(
+      places.map((place) => place.country),
+      ["美國", "英國", "香港", "澳門", "台灣", "原文", "原文", "原文", "原文"],
+    );
+    assert.ok(places.every((place) => place.region === "地區"));
+  });
+
+  it("keeps the API country when DisplayNames is unavailable", (context) => {
+    context.mock.property(Intl, "DisplayNames", undefined);
+    const results = [
+      {
+        name: "City",
+        latitude: 1,
+        longitude: 2,
+        country_code: "US",
+        country: "原文",
+      },
+    ];
+    assert.equal(parseSearchResults({ results })[0].country, "原文");
+  });
+
   it("maps results to places and skips malformed entries", () => {
     const places = parseSearchResults(geocodingResponse());
     assert.equal(places.length, 2);

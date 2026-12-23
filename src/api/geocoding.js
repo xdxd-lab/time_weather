@@ -52,6 +52,22 @@ export function buildSearchUrl(search) {
   return url;
 }
 
+/** Prefer short names so Hong Kong and Macao fit in the region line. */
+function countryNames() {
+  const locale = "zh-Hant-TW";
+  try {
+    if (!Intl.DisplayNames?.supportedLocalesOf(locale).length) return;
+    return new Intl.DisplayNames(locale, {
+      type: "region",
+      style: "short",
+      fallback: "none",
+    });
+  } catch {
+    // Older engines may not support all DisplayNames options.
+    return undefined;
+  }
+}
+
 /**
  * Converts a Geocoding API response into places. Individual malformed entries
  * are skipped rather than failing the whole search.
@@ -63,6 +79,7 @@ export function parseSearchResults(data) {
   // The API omits `results` entirely when nothing matches.
   if (root.results === undefined) return [];
   const results = requireArray(root.results, "geocoding.results");
+  const countries = countryNames();
 
   /** @type {Place[]} */
   const places = [];
@@ -73,6 +90,11 @@ export function parseSearchResults(data) {
     const longitude = optionalNumber(entry.longitude);
     if (name === null || latitude === null || longitude === null) continue;
     const id = optionalNumber(entry.id);
+    const code = optionalString(entry.country_code)?.toUpperCase();
+    const country =
+      code && /^[A-Z]{2}$/.test(code) && code !== "ZZ"
+        ? countries?.of(code)
+        : undefined;
     places.push({
       id:
         id === null
@@ -80,7 +102,7 @@ export function parseSearchResults(data) {
           : `geo-${id}`,
       name,
       region: cleanLabel(entry.admin1),
-      country: cleanLabel(entry.country),
+      country: country ?? cleanLabel(entry.country),
       latitude,
       longitude,
       timezone: optionalString(entry.timezone) ?? undefined,
@@ -135,7 +157,7 @@ export async function searchPlaces(query, options = {}) {
 }
 
 /**
- * One-line description for a place, e.g. "臺北市・台灣".
+ * One-line description for a place, e.g. "台北市・台灣".
  * @param {Pick<Place, "region" | "country">} place
  */
 export function describePlaceRegion(place) {

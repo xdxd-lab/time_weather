@@ -32,6 +32,32 @@ test("expands forecast details with the keyboard and linkless disclosure", async
   await expect(first.locator(".day-details")).toBeHidden();
 });
 
+test("uses the current reading for Now, its icon and the trend", async ({
+  page,
+}) => {
+  const data = forecastResponse();
+  data.current.temperature_2m = 28.6;
+  data.current.weather_code = 0;
+  data.current.is_day = 0;
+  data.hourly.temperature_2m[10] = -12;
+  await page.route("https://api.open-meteo.com/v1/forecast?**", (route) =>
+    route.fulfill({ json: data }),
+  );
+  await page.goto("./");
+  const now = page.locator(".hour").first();
+  await expect(page.locator("#temperature")).toHaveText("29°");
+  await expect(now.locator(".hour-temp")).toHaveText("29°");
+  await expect(now.locator(".wi-moon")).toHaveCount(1);
+  await expect(now.locator(".hour-pop")).toContainText("10%");
+  await expect(page.locator("#hourly-trend-range")).toHaveText(
+    "最高 29°・最低 15°",
+  );
+  await expect(page.locator("#hourly-trend-line")).toHaveAttribute(
+    "d",
+    /^M0\.00 6\.00 /,
+  );
+});
+
 test("draws an hourly temperature trend and hides it without enough readings", async ({
   page,
 }) => {

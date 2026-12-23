@@ -269,7 +269,14 @@ export class WeatherView {
 
   /** @param {Forecast} forecast */
   renderHourly(forecast) {
-    const items = forecast.hourly.map((slot, index) => {
+    // Keep the hour's rain probability, but use the same "now" as the hero.
+    // After an hour rollover current already contains the forecast estimate.
+    const slots = forecast.hourly.slice();
+    if (slots.length) {
+      const { temperature, weatherCode, isDay } = forecast.current;
+      slots[0] = { ...slots[0], temperature, weatherCode, isDay };
+    }
+    const items = slots.map((slot, index) => {
       const item = createElement("li", "hour");
       const label = index === 0 ? t("hourly.now") : formatLocalTime(slot.time);
       item.append(
@@ -281,7 +288,7 @@ export class WeatherView {
       return item;
     });
     this.hourlyList.replaceChildren(...items);
-    this.renderHourlyTrend(forecast.hourly);
+    this.renderHourlyTrend(slots);
   }
 
   /** @param {Forecast["hourly"]} slots */

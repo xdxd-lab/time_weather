@@ -16,7 +16,7 @@
 const DEFAULT_PLACE = Object.freeze({
   id: "default-taipei",
   name: "台北",
-  region: "臺北市",
+  region: "台北市",
   country: "台灣",
   latitude: 25.033,
   longitude: 121.5654,
