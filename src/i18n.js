@@ -31,7 +31,7 @@ const MESSAGES = Object.freeze({
   "geo.unsupported": "不支援定位，改為顯示{name}",
   "error.timeout": "天氣服務回應逾時，請稍後再試",
   "error.network": "無法連線到天氣服務，請檢查網路",
-  "error.http": "天氣服務暫時無法使用（HTTP {status}）",
+  "error.http": "天氣服務暫時無法使用（HTTP\u00a0{status}）",
   "error.parse": "天氣資料格式異常，請稍後再試",
   "error.unknown": "發生未預期的錯誤，請稍後再試",
   "forecast.unavailable": "暫時沒有預報資料",
