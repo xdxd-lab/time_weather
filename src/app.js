@@ -31,11 +31,11 @@ import { t } from "./i18n.js";
 import {
   FAVORITES_KEY,
   FAVORITES_LIMIT,
-  STORAGE_KEY,
   getBrowserStorage,
   loadFavorites,
   loadForecastCache,
   loadPreferences,
+  repairFavoriteEdit,
   saveForecastCache,
   savePreferences,
   setFavorite,
@@ -87,6 +87,8 @@ export class App {
     /** @type {Preferences} */
     this.preferences = loadPreferences(this.storage);
     this.favorites = loadFavorites(this.storage);
+    /** @type {import("./storage.js").FavoriteEdit | null} */
+    this.lastFavoriteEdit = null;
     /** @type {Place | null} */
     this.place = null;
     /** @type {Forecast | null} */
@@ -142,10 +144,7 @@ export class App {
       }
     });
     view.locateButton.addEventListener("click", () => void this.locate());
-    view.favoriteToggle.addEventListener(
-      "click",
-      () => void this.toggleFavorite(),
-    );
+    view.favoriteToggle.addEventListener("click", () => this.toggleFavorite());
     view.favoriteList.addEventListener("click", (event) => {
       if (!(event.target instanceof HTMLButtonElement)) return;
       const id = event.target.dataset.id;
@@ -153,7 +152,13 @@ export class App {
       if (place) this.selectCity(place);
     });
     window.addEventListener("storage", (event) => {
+      if (event.storageArea !== this.storage) return;
       if (event.key === FAVORITES_KEY || event.key === null) {
+        const edit = this.lastFavoriteEdit;
+        this.lastFavoriteEdit = null;
+        if (edit && event.key === FAVORITES_KEY) {
+          repairFavoriteEdit(this.storage, edit, event);
+        }
         this.reloadFavorites();
       }
     });
@@ -206,7 +211,7 @@ export class App {
 
   /** @param {Place} place */
   selectCity(place) {
-    void this.updatePreferences({ place });
+    this.updatePreferences({ place });
     void this.showPlace(place);
     this.view.placeName.focus();
   }
@@ -217,20 +222,15 @@ export class App {
     this.view.renderFavoriteState(this.place);
   }
 
-  async toggleFavorite() {
+  toggleFavorite() {
     const place = this.place;
     if (place?.source !== "search") return;
     const add = !this.favorites.some((city) => city.id === place.id);
-    const write = () => setFavorite(this.storage, place, add);
-    let result;
-    try {
-      // Serialize read-modify-write across tabs where Web Locks is available.
-      result = navigator.locks
-        ? await navigator.locks.request(FAVORITES_KEY, write)
-        : write();
-    } catch {
-      result = "error";
-    }
+    const result = setFavorite(this.storage, place, add, {
+      onWrite: (edit) => {
+        this.lastFavoriteEdit = edit;
+      },
+    });
     if (result !== "error") this.reloadFavorites();
     if (this.place === place && result !== "saved") {
       this.view.favoriteMessage.textContent =
@@ -362,22 +362,18 @@ export class App {
   }
 
   /** @param {Partial<Preferences>} changes */
-  async updatePreferences(changes) {
+  updatePreferences(changes) {
     // Keep the current tab's selection and units independent of other tabs.
     this.preferences = { ...this.preferences, ...changes };
-    const write = () => savePreferences(this.storage, changes);
-    try {
-      if (navigator.locks) await navigator.locks.request(STORAGE_KEY, write);
-      else write();
-    } catch {
-      // Storage or lock access can be blocked. Keep the in-memory changes.
-    }
+    // Reloading can discard queued lock callbacks. Read, merge and write
+    // in the same event handler, just as we do for favorite edits.
+    savePreferences(this.storage, changes);
   }
 
   /** @param {UnitSystem} units */
   setUnits(units) {
     if (units === this.preferences.units) return;
-    void this.updatePreferences({ units });
+    this.updatePreferences({ units });
     this.view.renderUnits(units);
     void this.refresh();
   }
@@ -400,12 +396,11 @@ export class App {
     this.positionRequest?.abort();
     const controller = new AbortController();
     this.positionRequest = controller;
-    let savingPreferences;
     if (!previous) {
       this.place = null;
       this.forecast = null;
       // Only the explicit Locate button should forget a saved city.
-      savingPreferences = this.updatePreferences(
+      this.updatePreferences(
         options.showFallbackWhileWaiting ? {} : { place: null },
       );
       this.view.renderLocating();
@@ -460,9 +455,6 @@ export class App {
       notice = t(GEO_MESSAGES[kind], { name: place.name });
     }
     window.clearTimeout(fallbackTimer);
-    // Start GPS in the click handler, but finish forgetting the saved city
-    // before showing device mode, even if another tab held the storage lock.
-    if (savingPreferences) await savingPreferences;
     // The user may have picked a city while we were waiting.
     if (selection !== this.selection) return;
     this.nextLocationCheckAt = Date.now() + this.config.geolocationRecheckMs;
@@ -776,7 +768,7 @@ export class App {
   /** A failed update leaves the displayed numbers in their original units. */
   restoreUnits() {
     if (this.forecast && this.forecast.units !== this.preferences.units) {
-      void this.updatePreferences({ units: this.forecast.units });
+      this.updatePreferences({ units: this.forecast.units });
       this.view.renderUnits(this.forecast.units);
     }
   }
