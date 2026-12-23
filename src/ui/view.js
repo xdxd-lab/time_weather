@@ -81,6 +81,8 @@ export class WeatherView {
     this.refreshButton = requireElement("refresh-button", HTMLButtonElement);
     this.locateButton = requireElement("locate-button", HTMLButtonElement);
     this.hourlyList = requireElement("hourly-list", HTMLOListElement);
+    this.hourlySwipe = requireElement("hourly-swipe", HTMLElement);
+    this.hourlyHint = requireElement("hourly-hint", HTMLElement);
     this.hourlyPrev = requireElement("hourly-prev", HTMLButtonElement);
     this.hourlyNext = requireElement("hourly-next", HTMLButtonElement);
     this.hourlyPrev.addEventListener("click", () => this.scrollHours(-1));
@@ -293,6 +295,11 @@ export class WeatherView {
 
   updateHourlyControls() {
     const { scrollLeft, scrollWidth, clientWidth } = this.hourlyList;
+    const fits = scrollWidth - clientWidth <= 1;
+    if (this.hourlySwipe.hidden !== fits) {
+      this.hourlySwipe.hidden = fits;
+      setText(this.hourlyHint, fits ? "" : t("hourly.hint"));
+    }
     // scrollLeft can be fractional, whereas the widths are rounded.
     this.hourlyPrev.disabled = scrollLeft <= 1;
     this.hourlyNext.disabled = scrollWidth - clientWidth - scrollLeft <= 1;

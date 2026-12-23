@@ -121,6 +121,7 @@ test("pages through hours and disables controls at each end", async ({
   ]);
   await expect(next).toBeDisabled();
   await expect(prev).toBeDisabled();
+  await expect(list).toHaveAccessibleDescription("");
 });
 
 test.describe("touch forecast", () => {
@@ -141,18 +142,43 @@ test.describe("touch forecast", () => {
       await page.goto("./");
       const card = page.locator(".hourly-card");
       try {
-        await expect(page.locator(".hourly-swipe")).toBeVisible();
+        await expect(page.locator(".hourly-swipe")).toBeHidden();
         await expect(page.locator(".hourly-controls")).toBeHidden();
         await expect(page.locator("#status")).toContainText("改為顯示台北");
         const before = await card.boundingBox();
         resolve();
         await expect(page.locator("#hourly-trend-times span")).toHaveCount(3);
+        await expect(page.locator(".hourly-swipe")).toBeVisible();
+        await expect(page.locator("#hourly-list")).toHaveAccessibleDescription(
+          /方向鍵/,
+        );
         expect(await card.boundingBox()).toEqual(before);
       } finally {
         resolve();
       }
     });
   }
+});
+
+test("keeps offline status and the fallback reason on two lines at 320px", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.goto("./");
+  await expect(page.locator(".hour")).toHaveCount(24);
+  const before = await page.locator(".hourly-card").boundingBox();
+  await context.setOffline(true);
+  const status = page.locator("#status");
+  await expect(status).toContainText("目前離線");
+  await expect(status).toContainText("改為顯示台北");
+  const lines = await status.evaluate((node) =>
+    Math.round(
+      node.clientHeight / parseFloat(getComputedStyle(node).lineHeight),
+    ),
+  );
+  expect(lines).toBe(2);
+  expect(await page.locator(".hourly-card").boundingBox()).toEqual(before);
 });
 
 for (const width of [320, 360, 390]) {
