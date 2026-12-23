@@ -954,6 +954,42 @@ body[data-daylight="night"] .hero {
 .search-input::placeholder {
   color: var(--text-subtle);
 }
+.search-input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.search-input:not(:placeholder-shown) {
+  padding-inline-end: 44px;
+}
+.search-input:placeholder-shown + .search-clear {
+  display: none;
+}
+.search-clear {
+  position: absolute;
+  inset: 1px 1px auto auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.search-clear svg {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: var(--tile);
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.search-clear:hover svg {
+  color: var(--accent);
+  background: var(--tile-hover);
+}
 .search-panel {
   position: absolute;
   top: calc(100% + 8px);
@@ -1250,6 +1286,10 @@ body[data-daylight="night"] .hero {
   }
 }
 @media (forced-colors: active) {
+  .search-clear svg {
+    color: ButtonText;
+    border: 1px solid ButtonText;
+  }
   .card,
   .search-input,
   .icon-button,

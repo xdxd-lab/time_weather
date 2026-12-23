@@ -12,7 +12,7 @@ import {
 } from "../api/geocoding.js";
 import { isAbortError } from "../api/http.js";
 import { t } from "../i18n.js";
-import { createElement, setText } from "./dom.js";
+import { createElement, setText, visuallyHidden } from "./dom.js";
 
 /** @typedef {import("../types.js").Place} Place */
 
@@ -38,6 +38,7 @@ const ENGLISH_QUERIES = new Map([
  * @typedef {object} PlaceSearchOptions
  * @property {HTMLFormElement} form
  * @property {HTMLInputElement} input Has role="combobox".
+ * @property {HTMLButtonElement} clearButton
  * @property {HTMLElement} panel Popup container, hidden while closed.
  * @property {HTMLElement} list Has role="listbox".
  * @property {HTMLElement} message Live region for feedback.
@@ -75,6 +76,10 @@ export class PlaceSearch {
     });
     input.addEventListener("keydown", (event) => this.handleKeydown(event));
     input.addEventListener("blur", () => this.close());
+    options.clearButton.addEventListener("click", () => {
+      this.clear();
+      input.focus();
+    });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       this.handleSubmit();
@@ -141,12 +146,13 @@ export class PlaceSearch {
         this.showMessage(
           t("search.alternative", { query, name: this.alternative }),
         );
-      } else {
-        this.showMessage(
-          places.length > 0
-            ? t("search.count", { count: places.length })
-            : t("search.empty", { query }),
+      } else if (places.length) {
+        this.options.message.replaceChildren(
+          t("search.count", { count: places.length }),
+          visuallyHidden(t("search.keyboard")),
         );
+      } else {
+        this.showMessage(t("search.empty", { query }));
       }
     } catch (error) {
       if (isAbortError(error) || !isCurrent()) return;
@@ -224,9 +230,7 @@ export class PlaceSearch {
           this.close();
         } else if (this.options.input.value) {
           event.preventDefault();
-          this.options.input.value = "";
-          this.cancel();
-          this.setResults([], "");
+          this.clear();
         }
         break;
       default:
@@ -274,12 +278,16 @@ export class PlaceSearch {
     const place = this.results[index];
     const { input } = this.options;
     if (!place || normalizeQuery(input.value) !== this.resultsQuery) return;
-    this.close();
-    input.value = "";
-    this.setResults([], "");
+    this.clear();
     // Dismiss the on-screen keyboard on touch devices to reveal the forecast.
     input.blur();
     this.options.onSelect(place);
+  }
+
+  clear() {
+    this.close();
+    this.options.input.value = "";
+    this.setResults([], "");
   }
 
   open() {
