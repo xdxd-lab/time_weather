@@ -1066,3 +1066,53 @@ test.describe("favorite cities", () => {
     await other.close();
   });
 });
+
+for (const device of [false, true]) {
+  test(`keeps the ${device ? "device" : "default"} forecast when a manual refresh fails`, async ({
+    page,
+    context,
+    api,
+  }) => {
+    await page.clock.setFixedTime(new Date("2026-11-19T02:45:00Z"));
+    if (device) {
+      await context.grantPermissions(["geolocation"]);
+      await context.setGeolocation({ latitude: 22.627, longitude: 120.301 });
+    }
+    await page.goto("./");
+    await expectForecastRendered(page);
+    const name = await page.locator("#place-name").innerText();
+    const temperature = await page.locator("#temperature").innerText();
+    if (device) {
+      // Small GPS jitter still maps to the same forecast coordinates.
+      await context.setGeolocation({ latitude: 22.628, longitude: 120.302 });
+    }
+    api.allowConsoleError(/status of 400|Forecast request failed/);
+    await page.route(FORECAST, (route) =>
+      route.fulfill({ status: 400, json: { error: true } }),
+    );
+    await page.locator("#refresh-button").click();
+    await expect(page.locator("#status")).toHaveAttribute("data-tone", "error");
+    await expect(page.locator("#place-name")).toHaveText(name);
+    expect(await page.locator("#temperature").innerText()).toBe(temperature);
+    await expectForecastRendered(page);
+    await expect(page.locator("#status")).toContainText("目前顯示");
+  });
+}
+
+test("keeps the last device forecast when a new fix fails", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 22.627, longitude: 120.301 });
+  await page.goto("./");
+  await expectForecastRendered(page);
+  await page.evaluate(() => {
+    navigator.geolocation.getCurrentPosition = (_, fail) => fail({ code: 2 });
+  });
+  await page.locator("#refresh-button").click();
+  await expect(page.locator("#hero")).toHaveAttribute("aria-busy", "false");
+  expect(await page.locator("#place-name").innerText()).toBe("目前位置");
+  await expectForecastRendered(page);
+  await expect(page.locator("#status")).toContainText("上次位置");
+});

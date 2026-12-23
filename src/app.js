@@ -8,6 +8,7 @@ import {
   catchUpForecast,
   fetchForecastData,
   parseForecast,
+  roundCoordinate,
 } from "./api/forecast.js";
 import { searchPlaces } from "./api/geocoding.js";
 import { isAbortError } from "./api/http.js";
@@ -132,7 +133,7 @@ export class App {
       if (this.place?.source === "search" || this.positionRequest) {
         void this.refresh();
       } else {
-        void this.locate();
+        void this.locate({ keepPlace: true });
       }
     });
     view.locateButton.addEventListener("click", () => void this.locate());
@@ -349,23 +350,26 @@ export class App {
 
   /**
    * Shows the device's position, or the default place if it is unavailable.
-   * Forgets any saved place, because the user chose "my location".
-   * @param {{ showFallbackWhileWaiting?: boolean }} [options] On first visit,
+   * A refresh keeps the displayed location until a different fix arrives.
+   * @param {{ showFallbackWhileWaiting?: boolean, keepPlace?: boolean }} [options] On first visit,
    *   show the default place if the position takes a while (e.g. the
    *   permission prompt is ignored), then switch when it arrives.
    */
   async locate(options = {}) {
+    const previous = options.keepPlace ? this.place : null;
     const selection = ++this.selection;
     this.request?.abort();
     this.request = null;
     this.positionRequest?.abort();
     const controller = new AbortController();
     this.positionRequest = controller;
-    this.place = null;
-    this.forecast = null;
-    this.updatePreferences({ place: null });
-    this.view.renderLocating();
-    this.view.renderPending();
+    if (!previous) {
+      this.place = null;
+      this.forecast = null;
+      this.updatePreferences({ place: null });
+      this.view.renderLocating();
+      this.view.renderPending();
+    }
     this.setBusy(true);
     this.view.renderStatus(t("status.locating"));
     /** @type {number | undefined} */
@@ -416,6 +420,32 @@ export class App {
     // The user may have picked a city while we were waiting.
     if (selection !== this.selection) return;
     this.positionRequest = null;
+    if (previous) {
+      if (
+        previous.source === "device" &&
+        place.source === "default" &&
+        this.forecast
+      ) {
+        // Never send the old coordinates after a failed permission/fix check.
+        this.notice = t("geo.previous");
+        this.restoreUnits();
+        this.view.renderStatus(this.statusMessage(), "warning");
+        this.setBusy(false);
+        return;
+      }
+      // Match the actual coordinates used by the forecast API, not GPS jitter.
+      if (
+        previous.source === place.source &&
+        roundCoordinate(previous.latitude) ===
+          roundCoordinate(place.latitude) &&
+        roundCoordinate(previous.longitude) === roundCoordinate(place.longitude)
+      ) {
+        this.place = place;
+        this.notice = notice;
+        await this.refresh();
+        return;
+      }
+    }
     if (place === this.place && (this.forecast || this.busy)) {
       // The default is already on screen; only the explanation changes.
       this.notice = notice;
@@ -626,12 +656,7 @@ export class App {
       console.error("[time-weather] Forecast request failed:", error);
       this.failures += 1;
       this.failedAt = Date.now();
-      // Keep the unit buttons truthful: the data on screen is still in the
-      // old units, so switch the selection back.
-      if (this.forecast && this.forecast.units !== this.preferences.units) {
-        this.updatePreferences({ units: this.forecast.units });
-        this.view.renderUnits(this.forecast.units);
-      }
+      this.restoreUnits();
       const parts = [describeError(error)];
       if (this.forecast) {
         parts.push(t("status.stale", { time: this.staleTime() }));
@@ -645,6 +670,14 @@ export class App {
         this.request = null;
         this.setBusy(false);
       }
+    }
+  }
+
+  /** A failed update leaves the displayed numbers in their original units. */
+  restoreUnits() {
+    if (this.forecast && this.forecast.units !== this.preferences.units) {
+      this.updatePreferences({ units: this.forecast.units });
+      this.view.renderUnits(this.forecast.units);
     }
   }
 
