@@ -939,6 +939,45 @@ test.describe("favorite cities", () => {
     expect(api.forecastRequests).toHaveLength(1);
   });
 
+  for (const count of [0, 10]) {
+    test(`paints before the app loads and keeps the hero in place with ${count} favorites`, async ({
+      page,
+    }) => {
+      const cities = Array.from({ length: count }, (_, i) => ({
+        ...osaka,
+        id: "geo-" + i,
+        name: i ? "城市" + i : "新北市板橋區非常長的測試地名與多語言收藏項目",
+      }));
+      await seed(page, cities, tokyo);
+      await page.setViewportSize({ width: 360, height: 800 });
+      const { promise, resolve } = Promise.withResolvers();
+      await page.route("**/src/main.js", async (route) => {
+        await promise;
+        return route.continue();
+      });
+      const heroTop = () =>
+        page.locator("#hero").evaluate((el) => el.getBoundingClientRect().top);
+      // A slow module graph must not block the first paint of the page.
+      await page.goto("./", { waitUntil: "commit" });
+      let initial;
+      try {
+        await page.waitForFunction(
+          () =>
+            performance.getEntriesByName("first-contentful-paint").length > 0,
+        );
+        await expect(page.locator("#favorites")).toBeVisible({
+          visible: count > 0,
+        });
+        initial = await heroTop();
+      } finally {
+        resolve();
+      }
+      await expectForecastRendered(page);
+      await expect(page.locator("#favorite-list button")).toHaveCount(count);
+      expect(await heroTop()).toBe(initial);
+    });
+  }
+
   test("reveals the active city in a narrow row without scrolling the page", async ({
     page,
   }) => {

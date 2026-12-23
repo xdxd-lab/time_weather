@@ -205,6 +205,8 @@ input {
   display: flex;
   align-items: center;
   gap: 12px;
+  /* Two lines of city text, button padding and border, plus scroll padding. */
+  min-height: calc(3 * 14px + 24px);
   margin-bottom: 12px;
 }
 .favorites-label {
@@ -220,6 +222,9 @@ input {
   padding: 4px;
   overflow-x: auto;
   scrollbar-width: thin;
+}
+.favorite-list:empty {
+  display: none;
 }
 .favorite-city {
   display: flex;

@@ -39,14 +39,14 @@
       property="og:url"
       content="https://xdxd-lab.github.io/time_weather/"
     />
+    <script defer blocking="render" fetchpriority="high" src="src/favorites-layout.js"></script>
     <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="stylesheet" href="assets/css/app.css" />
     <!-- Warm the forecast API connection while the scripts load. -->
     <link rel="preconnect" href="https://api.open-meteo.com" crossorigin />
-    <!-- Restore the local favorites row before the first layout is painted. -->
-    <script type="module" src="src/main.js" blocking="render"></script>
+    <script type="module" src="src/main.js"></script>
     <!-- Fetch the whole module graph in parallel instead of one import level
          per round trip (no build step bundles it). Kept in sync by
          tests/markup.test.js. -->
