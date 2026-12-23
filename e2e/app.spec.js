@@ -1125,6 +1125,43 @@ test.describe("favorite cities", () => {
     );
   });
 
+  test("repairs a concurrent favorite write from the same snapshot without undoing a removal", async ({
+    page,
+  }) => {
+    await seed(page, [], tokyo);
+    await page.goto("./");
+    await expectForecastRendered(page);
+    const other = await page.context().newPage();
+    await other.route("**/second-tab", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<title>Second tab</title>",
+      }),
+    );
+    await other.goto("./second-tab");
+    // Both tabs read the empty list, then the second commits its stale copy.
+    const snapshot = await other.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)),
+      key,
+    );
+    await page.locator("#favorite-toggle").click();
+    await other.evaluate(
+      ({ k, cities }) => localStorage.setItem(k, JSON.stringify(cities)),
+      { k: key, cities: [...snapshot, osaka] },
+    );
+    await expect(page.locator("#favorite-list button")).toHaveCount(2, {
+      timeout: 2000,
+    });
+    await other.evaluate(
+      ({ k, city }) => localStorage.setItem(k, JSON.stringify([city])),
+      { k: key, city: osaka },
+    );
+    await expect(page.locator("#favorite-list button")).toHaveText(["大阪"]);
+    await page.reload();
+    await expect(page.locator("#favorite-list button")).toHaveText(["大阪"]);
+    await other.close();
+  });
+
   test("merges concurrent edits in two tabs and reacts to removal and clear", async ({
     page,
     context,

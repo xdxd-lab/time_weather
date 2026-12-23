@@ -112,19 +112,23 @@ export function loadFavorites(storage) {
   }
 }
 
+/** @typedef {{ before: string | null, after: string, place: Place, add: boolean }} FavoriteEdit */
+
 /**
  * Apply the user's intended state to the latest list. Never turn a failed
  * read into a write of an empty list, or invert another tab's identical edit.
  * @param {KeyValueStore | null} storage
  * @param {Place} place
  * @param {boolean} add
+ * @param {{onWrite?: (edit: FavoriteEdit) => void, expected?: string}} [options]
  * @returns {"saved" | "full" | "error"}
  */
-export function setFavorite(storage, place, add) {
+export function setFavorite(storage, place, add, options = {}) {
   const city = sanitizePlace(place);
   if (!storage || !city) return "error";
   try {
-    const places = parseFavorites(storage.getItem(FAVORITES_KEY));
+    const before = options.expected ?? storage.getItem(FAVORITES_KEY);
+    const places = parseFavorites(before);
     const index = places.findIndex((item) => item.id === city.id);
     if (add === index >= 0) return "saved";
     if (add) {
@@ -133,11 +137,46 @@ export function setFavorite(storage, place, add) {
     } else {
       places.splice(index, 1);
     }
-    storage.setItem(FAVORITES_KEY, JSON.stringify(places));
+    const after = JSON.stringify(places);
+    // A repair must use the exact event snapshot or give up. Recheck it
+    // immediately before writing, especially if another tab cleared storage.
+    if (
+      options.expected !== undefined &&
+      storage.getItem(FAVORITES_KEY) !== before
+    ) {
+      return "error";
+    }
+    storage.setItem(FAVORITES_KEY, after);
+    options.onWrite?.({ before, after, place: city, add });
     return "saved";
   } catch {
     return "error";
   }
+}
+
+/**
+ * If two tabs edited different cities from the same list, the second
+ * snapshot may have replaced the first. Only repair a single sibling edit
+ * still in storage. Never replay over a newer list, a clear, or an edit of
+ * the same city (including a deliberate undo).
+ * @param {KeyValueStore | null} storage
+ * @param {FavoriteEdit} edit
+ * @param {Pick<StorageEvent, "oldValue" | "newValue">} event
+ */
+export function repairFavoriteEdit(storage, edit, { oldValue, newValue }) {
+  if (
+    !storage ||
+    !newValue ||
+    (oldValue !== edit.before && oldValue !== edit.after)
+  ) {
+    return;
+  }
+  const changed = new Set(parseFavorites(edit.before).map((city) => city.id));
+  for (const { id } of parseFavorites(newValue)) {
+    if (!changed.delete(id)) changed.add(id);
+  }
+  if (changed.size !== 1 || changed.has(edit.place.id)) return;
+  setFavorite(storage, edit.place, edit.add, { expected: newValue });
 }
 
 /**

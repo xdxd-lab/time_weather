@@ -35,6 +35,7 @@ import {
   loadFavorites,
   loadForecastCache,
   loadPreferences,
+  repairFavoriteEdit,
   saveForecastCache,
   savePreferences,
   setFavorite,
@@ -86,6 +87,8 @@ export class App {
     /** @type {Preferences} */
     this.preferences = loadPreferences(this.storage);
     this.favorites = loadFavorites(this.storage);
+    /** @type {import("./storage.js").FavoriteEdit | null} */
+    this.lastFavoriteEdit = null;
     /** @type {Place | null} */
     this.place = null;
     /** @type {Forecast | null} */
@@ -149,7 +152,13 @@ export class App {
       if (place) this.selectCity(place);
     });
     window.addEventListener("storage", (event) => {
+      if (event.storageArea !== this.storage) return;
       if (event.key === FAVORITES_KEY || event.key === null) {
+        const edit = this.lastFavoriteEdit;
+        this.lastFavoriteEdit = null;
+        if (edit && event.key === FAVORITES_KEY) {
+          repairFavoriteEdit(this.storage, edit, event);
+        }
         this.reloadFavorites();
       }
     });
@@ -217,7 +226,11 @@ export class App {
     const place = this.place;
     if (place?.source !== "search") return;
     const add = !this.favorites.some((city) => city.id === place.id);
-    const result = setFavorite(this.storage, place, add);
+    const result = setFavorite(this.storage, place, add, {
+      onWrite: (edit) => {
+        this.lastFavoriteEdit = edit;
+      },
+    });
     if (result !== "error") this.reloadFavorites();
     if (this.place === place && result !== "saved") {
       this.view.favoriteMessage.textContent =

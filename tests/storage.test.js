@@ -12,6 +12,7 @@ import {
   saveForecastCache,
   loadPreferences,
   sanitizePreferences,
+  repairFavoriteEdit,
   savePreferences,
   setFavorite,
 } from "../src/storage.js";
@@ -130,6 +131,55 @@ describe("favorite cities", () => {
     ...tokyo,
     id: `geo-${i}`,
   }));
+
+  it("repairs a lost removal only while the competing city edit is current", () => {
+    const store = memoryStore();
+    setFavorite(store, tokyo, true);
+    let removal;
+    setFavorite(store, tokyo, false, {
+      onWrite: (edit) => {
+        removal = edit;
+      },
+    });
+    const competing = JSON.stringify([tokyo, taipei]);
+    const event = { oldValue: removal.before, newValue: competing };
+    store.setItem(FAVORITES_KEY, competing);
+    repairFavoriteEdit(store, removal, event);
+    assert.deepEqual(loadFavorites(store), [taipei]);
+    setFavorite(store, taipei, false);
+    setFavorite(store, tokyo, true);
+    repairFavoriteEdit(store, removal, event);
+    assert.deepEqual(loadFavorites(store), [tokyo]);
+  });
+
+  it("never replays a favorite over an undo, a clear, or a different snapshot", () => {
+    const store = memoryStore();
+    let addition;
+    setFavorite(store, tokyo, true, {
+      onWrite: (edit) => {
+        addition = edit;
+      },
+    });
+    const undo = { oldValue: addition.after, newValue: "[]" };
+    store.setItem(FAVORITES_KEY, undo.newValue);
+    repairFavoriteEdit(store, addition, undo);
+    assert.deepEqual(loadFavorites(store), []);
+    store.data.clear();
+    repairFavoriteEdit(store, addition, {
+      oldValue: addition.after,
+      newValue: null,
+    });
+    assert.equal(store.data.has(FAVORITES_KEY), false);
+    const other = JSON.stringify([taipei]);
+    repairFavoriteEdit(store, addition, {
+      oldValue: addition.before,
+      newValue: other,
+    });
+    assert.equal(store.data.has(FAVORITES_KEY), false);
+    store.setItem(FAVORITES_KEY, other);
+    repairFavoriteEdit(store, addition, { oldValue: "[]", newValue: other });
+    assert.deepEqual(loadFavorites(store), [taipei]);
+  });
 
   it("keeps insertion order, removes by id and leaves preferences and cache alone", () => {
     const store = memoryStore();
