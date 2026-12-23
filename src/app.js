@@ -513,7 +513,18 @@ export class App {
     if (place === this.place && (this.forecast || this.busy)) {
       // The default is already on screen; only the explanation changes.
       this.notice = notice;
-      if (!this.busy) this.view.renderStatus(this.statusMessage());
+      if (navigator.onLine === false) {
+        this.view.renderStatus(
+          withNotice(t("status.offline"), notice),
+          "warning",
+        );
+      } else {
+        this.view.renderStatus(
+          this.busy
+            ? withNotice(t("status.loading"), notice)
+            : this.statusMessage(),
+        );
+      }
       return;
     }
     await this.showPlace(place, notice);

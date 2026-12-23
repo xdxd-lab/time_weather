@@ -1701,3 +1701,38 @@ test("keeps the location refusal visible when the fallback forecast fails", asyn
   await expect(status).toContainText("HTTP 400");
   await expect(status).toContainText("未允許定位，改為顯示台北");
 });
+
+test("replaces waiting with the refusal while Taipei is loading", async ({
+  page,
+  api,
+}) => {
+  await page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = (_, fail) => {
+      window.denyFix = () => fail({ code: 1 });
+    };
+  });
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route(FORECAST, async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  await page.goto("./");
+  const status = page.locator("#status");
+  try {
+    await expect(status).toContainText("等待定位");
+    await page.evaluate(() => window.denyFix());
+    await expect(status).toContainText("未允許定位，改為顯示台北", {
+      timeout: 2000,
+    });
+    await expect(status).toContainText("正在更新天氣");
+    await expect(status).not.toContainText("等待定位");
+  } finally {
+    release();
+  }
+  await expectForecastRendered(page);
+  await expect(status).toContainText("未允許定位");
+  expect(api.forecastRequests).toHaveLength(1);
+});
