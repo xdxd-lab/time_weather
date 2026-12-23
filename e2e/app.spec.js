@@ -1892,3 +1892,28 @@ test("keeps hourly card still for location notices at 320px", async ({
     previous: 0,
   });
 });
+
+for (const width of [320, 360, 1280]) {
+  test(`keeps clock weekday together at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("./");
+    await expectForecastRendered(page);
+    const date = page.locator("#clock-date");
+    await expect(date).toContainText("星期四");
+    const layout = await date.evaluate(async (node) => {
+      await document.fonts.ready;
+      const range = document.createRange();
+      const last = /** @type {Text} */ (
+        node.lastChild?.lastChild ?? node.lastChild
+      );
+      range.setStart(last, last.length - 3);
+      range.setEnd(last, last.length);
+      return {
+        lines: new Set([...range.getClientRects()].map((rect) => rect.top))
+          .size,
+        overflow: document.documentElement.scrollWidth > window.innerWidth,
+      };
+    });
+    expect(layout).toEqual({ lines: 1, overflow: false });
+  });
+}

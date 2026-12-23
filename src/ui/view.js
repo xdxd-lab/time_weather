@@ -100,7 +100,18 @@ export class WeatherView {
   renderClock(now, zone) {
     const { time, date } = formatClock(now, this.locale, zone.timeZone);
     setText(this.clockTime, time);
-    setText(this.clockDate, date);
+    if (this.clockDate.textContent !== date) {
+      // Keep the Chinese weekday intact while allowing the date to wrap.
+      const weekday = date.match(/星期[一二三四五六日天]$/u)?.[0];
+      if (weekday) {
+        this.clockDate.replaceChildren(
+          date.slice(0, -weekday.length),
+          createElement("span", "clock-weekday", weekday),
+        );
+      } else {
+        setText(this.clockDate, date);
+      }
+    }
     setText(
       this.clockLabel,
       zone.remote ? t("clock.remote") : t("clock.local"),
