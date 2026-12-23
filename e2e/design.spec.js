@@ -67,6 +67,11 @@ test("draws an hourly temperature trend and hides it without enough readings", a
     "最高 24°・最低 15°",
   );
   await expect(page.locator("#hourly-trend-line")).toHaveAttribute("d", /^M/);
+  await expect(page.locator("#hourly-trend-times span")).toHaveText([
+    "10:45",
+    "22:00",
+    "09:00",
+  ]);
 
   const incomplete = forecastResponse();
   incomplete.hourly.temperature_2m = incomplete.hourly.time.map(() => null);
@@ -75,6 +80,79 @@ test("draws an hourly temperature trend and hides it without enough readings", a
   );
   await page.locator("#refresh-button").click();
   await expect(page.locator("#hourly-trend")).toBeHidden();
+});
+
+test("pages through hours and disables controls at each end", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("./");
+  const list = page.locator("#hourly-list");
+  const prev = page.getByRole("button", { name: "查看較早時段" });
+  const next = page.getByRole("button", { name: "查看較晚時段" });
+  await expect(next).toBeEnabled();
+  await expect(prev).toBeDisabled();
+  await expect(next).toHaveCSS("width", "44px");
+  await expect(list).toHaveCSS("scroll-behavior", "auto");
+  await next.click();
+  await expect(prev).toBeEnabled();
+  const offset = await list.evaluate((el) => el.scrollLeft);
+  expect(offset).toBeGreaterThan(0);
+  await prev.press("Enter");
+  await expect(prev).toBeDisabled();
+  await list.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  await expect(next).toBeDisabled();
+  await prev.click();
+  await expect(next).toBeEnabled();
+
+  // Refreshing with just two remaining hours should leave no scrolling.
+  const short = forecastResponse();
+  short.hourly.time = short.hourly.time.slice(0, 12);
+  await page.route("https://api.open-meteo.com/v1/forecast?**", (route) =>
+    route.fulfill({ json: short }),
+  );
+  await page.locator("#refresh-button").click();
+  await expect(page.locator("#hourly-trend-times span")).toHaveText([
+    "10:45",
+    "11:00",
+  ]);
+  await expect(next).toBeDisabled();
+  await expect(prev).toBeDisabled();
+});
+
+test.describe("touch forecast", () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 360, 390]) {
+    test(`reserves space for trend times and keeps the swipe hint at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const { promise, resolve } = Promise.withResolvers();
+      await page.route(
+        "https://api.open-meteo.com/v1/forecast?**",
+        async (route) => {
+          await promise;
+          await route.fallback();
+        },
+      );
+      await page.goto("./");
+      const card = page.locator(".hourly-card");
+      try {
+        await expect(page.locator(".hourly-swipe")).toBeVisible();
+        await expect(page.locator(".hourly-controls")).toBeHidden();
+        await expect(page.locator("#status")).toContainText("改為顯示台北");
+        const before = await card.boundingBox();
+        resolve();
+        await expect(page.locator("#hourly-trend-times span")).toHaveCount(3);
+        expect(await card.boundingBox()).toEqual(before);
+      } finally {
+        resolve();
+      }
+    });
+  }
 });
 
 for (const width of [320, 360, 390]) {

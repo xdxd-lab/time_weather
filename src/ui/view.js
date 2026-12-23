@@ -81,7 +81,15 @@ export class WeatherView {
     this.refreshButton = requireElement("refresh-button", HTMLButtonElement);
     this.locateButton = requireElement("locate-button", HTMLButtonElement);
     this.hourlyList = requireElement("hourly-list", HTMLOListElement);
+    this.hourlyPrev = requireElement("hourly-prev", HTMLButtonElement);
+    this.hourlyNext = requireElement("hourly-next", HTMLButtonElement);
+    this.hourlyPrev.addEventListener("click", () => this.scrollHours(-1));
+    this.hourlyNext.addEventListener("click", () => this.scrollHours(1));
+    const sync = () => this.updateHourlyControls();
+    this.hourlyList.addEventListener("scroll", sync);
+    new ResizeObserver(sync).observe(this.hourlyList);
     this.hourlyTrend = requireElement("hourly-trend", HTMLElement);
+    this.hourlyTrendTimes = requireElement("hourly-trend-times", HTMLElement);
     this.hourlyTrendRange = requireElement("hourly-trend-range", HTMLElement);
     this.hourlyTrendArea = requireElement("hourly-trend-area", SVGPathElement);
     this.hourlyTrendLine = requireElement("hourly-trend-line", SVGPathElement);
@@ -267,14 +275,37 @@ export class WeatherView {
     });
   }
 
+  /**
+   * Scroll by whole cards so no hour is skipped.
+   * @param {-1 | 1} direction
+   */
+  scrollHours(direction) {
+    const list = this.hourlyList;
+    const [first, second] = list.children;
+    if (!(first instanceof HTMLElement && second instanceof HTMLElement)) {
+      return;
+    }
+    const step = second.offsetLeft - first.offsetLeft;
+    if (step <= 0) return;
+    const count = Math.max(1, Math.floor(list.clientWidth / step));
+    list.scrollBy({ left: direction * count * step });
+  }
+
+  updateHourlyControls() {
+    const { scrollLeft, scrollWidth, clientWidth } = this.hourlyList;
+    // scrollLeft can be fractional, whereas the widths are rounded.
+    this.hourlyPrev.disabled = scrollLeft <= 1;
+    this.hourlyNext.disabled = scrollWidth - clientWidth - scrollLeft <= 1;
+  }
+
   /** @param {Forecast} forecast */
   renderHourly(forecast) {
     // Keep the hour's rain probability, but use the same "now" as the hero.
     // After an hour rollover current already contains the forecast estimate.
     const slots = forecast.hourly.slice();
     if (slots.length) {
-      const { temperature, weatherCode, isDay } = forecast.current;
-      slots[0] = { ...slots[0], temperature, weatherCode, isDay };
+      const { time, temperature, weatherCode, isDay } = forecast.current;
+      slots[0] = { ...slots[0], time, temperature, weatherCode, isDay };
     }
     const items = slots.map((slot, index) => {
       const item = createElement("li", "hour");
@@ -289,6 +320,7 @@ export class WeatherView {
     });
     this.hourlyList.replaceChildren(...items);
     this.renderHourlyTrend(slots);
+    this.updateHourlyControls();
   }
 
   /** @param {Forecast["hourly"]} slots */
@@ -297,6 +329,24 @@ export class WeatherView {
     const values = temps.filter((temperature) => temperature !== null);
     this.hourlyTrend.hidden = values.length < 2;
     if (this.hourlyTrend.hidden) return;
+    const lastIndex = slots.length - 1;
+    const times = this.hourlyTrendTimes;
+    times.replaceChildren(
+      createElement("span", "", formatLocalTime(slots[0].time)),
+    );
+    if (lastIndex > 1) {
+      const middle = Math.round(lastIndex / 2);
+      const label = createElement(
+        "span",
+        "trend-middle",
+        formatLocalTime(slots[middle].time),
+      );
+      label.style.setProperty("--middle", `${(middle / lastIndex) * 100}%`);
+      times.append(label);
+    }
+    times.append(
+      createElement("span", "", formatLocalTime(slots[lastIndex].time)),
+    );
     const low = Math.min(...values);
     const high = Math.max(...values);
     const span = high - low;
@@ -459,6 +509,7 @@ export class WeatherView {
     this.hourlyTrend.hidden = !loading;
     this.hourlyTrendArea.setAttribute("d", "");
     this.hourlyTrendLine.setAttribute("d", "");
+    this.hourlyTrendTimes.replaceChildren();
     setText(this.hourlyTrendRange, "");
     this.conditionIcon.replaceChildren();
     setText(this.conditionText, condition);
@@ -481,6 +532,7 @@ export class WeatherView {
         createElement("li", "list-placeholder", listMessage),
       );
     }
+    this.updateHourlyControls();
     document.title = t("document.titleDefault");
   }
 
