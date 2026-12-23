@@ -1853,3 +1853,42 @@ test("keeps search description in sync with visible results", async ({
   await input.fill("T");
   await expect(input).not.toHaveAccessibleDescription(/找到 2 個地點/);
 });
+
+test("keeps hourly card still for location notices at 320px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("./");
+  await expectForecastRendered(page);
+  const offsets = await page.evaluate(async () => {
+    const { t } = await import("./src/i18n.js");
+    const status = document.querySelector("#status");
+    const card = document.querySelector(".hourly-card");
+    const top = card.getBoundingClientRect().top;
+    const shifts = {};
+    for (const reason of [
+      "denied",
+      "insecure",
+      "unsupported",
+      "unavailable",
+      "timeout",
+      "previous",
+    ]) {
+      status.dataset.tone = reason === "previous" ? "warning" : "info";
+      status.textContent =
+        t("status.updated", { time: "10:45" }) +
+        "\n" +
+        t(`geo.${reason}`, { name: "台北" });
+      shifts[reason] = card.getBoundingClientRect().top - top;
+    }
+    return shifts;
+  });
+  expect(offsets).toEqual({
+    denied: 0,
+    insecure: 0,
+    unsupported: 0,
+    unavailable: 0,
+    timeout: 0,
+    previous: 0,
+  });
+});
