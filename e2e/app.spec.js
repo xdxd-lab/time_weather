@@ -1808,3 +1808,30 @@ test("discards a late English alternative when another query takes over", async 
   await cancelled;
   await expect(page.getByRole("option").first()).toContainText("東京");
 });
+
+test("keeps daily keyboard focus across forecast updates", async ({ page }) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  const summaries = page.locator("#daily-list summary");
+  const day = summaries.nth(2);
+  await day.focus();
+  await day.press("Enter");
+  const expanded = page.locator("#daily-list details[open]");
+  const date = await expanded.getAttribute("data-date");
+  for (const removed of [false, true]) {
+    const old = await day.elementHandle();
+    if (removed) {
+      const data = forecastResponse();
+      data.daily.time = data.daily.time.slice(0, 2);
+      await page.route(FORECAST, (route) => route.fulfill({ json: data }));
+    }
+    await page.locator("#refresh-button").dispatchEvent("click");
+    await old.waitForElementState("hidden");
+    await expect(removed ? summaries.first() : day).toBeFocused({
+      timeout: 1500,
+    });
+    if (!removed) {
+      await expect(expanded).toHaveAttribute("data-date", date ?? "");
+    }
+  }
+});

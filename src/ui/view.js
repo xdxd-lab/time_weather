@@ -333,6 +333,9 @@ export class WeatherView {
     );
     const floor = Math.min(...values);
     const span = Math.max(...values) - floor || 1;
+    const focusedDate = this.dailyList
+      .querySelector("details:focus-within")
+      ?.getAttribute("data-date");
     const opened =
       this.dailyList.dataset.place === placeId
         ? new Set(
@@ -410,6 +413,10 @@ export class WeatherView {
       return item;
     });
     this.dailyList.replaceChildren(...items);
+    if (focusedDate) {
+      const index = days.findIndex((day) => day.date === focusedDate);
+      (items[index] ?? items[0])?.querySelector("summary")?.focus();
+    }
   }
 
   /** Clears weather values after a failure with no data to fall back on. */
