@@ -19,6 +19,7 @@ const MESSAGES = Object.freeze({
   "status.loading": "正在更新天氣…",
   "status.updated": "最後更新 {time}",
   "status.stale": "目前顯示 {time} 的資料",
+  "status.expired": "預報已過期",
   "status.offline": "目前離線，恢復連線後會自動更新",
   "status.retry": "可點「更新天氣」重試",
   "status.waitingLocation": "暫時顯示{name}，等待定位",

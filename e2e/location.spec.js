@@ -18,6 +18,7 @@ const secondFix = { latitude: 24.147736, longitude: 120.673648 };
 const key = "time-weather:preferences:v1";
 
 async function recordForecasts(page) {
+  await page.clock.setFixedTime(new Date("2026-11-19T02:45:00Z"));
   const requests = [];
   await page.route(geocoding, (route) =>
     route.fulfill({ json: geocodingResponse() }),

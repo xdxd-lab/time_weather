@@ -13,6 +13,7 @@ import {
 const FORECAST = "https://api.open-meteo.com/v1/forecast?**";
 const GEOCODING = "https://geocoding-api.open-meteo.com/v1/search?**";
 const TOKYO_ZONE = {
+  current: { ...forecastResponse().current, time: "2026-11-19T11:45" },
   timezone: "Asia/Tokyo",
   timezone_abbreviation: "GMT+9",
   utc_offset_seconds: 32400,
@@ -32,6 +33,8 @@ const test = base.extend(
   /** @type {import("@playwright/test").Fixtures<{ api: ApiMock }>} */ ({
     api: [
       async ({ page }, use) => {
+        // The response fixture covers 19 November 2026, not the host's date.
+        await page.clock.setFixedTime(new Date("2026-11-19T02:45:00Z"));
         /** @type {ApiMock} */
         const api = {
           forecastRequests: [],
@@ -961,9 +964,20 @@ test.describe("favorite cities", () => {
       await page.goto("./", { waitUntil: "commit" });
       let initial;
       try {
-        await page.waitForFunction(
+        // Observe native paint entries even when Playwright controls Date
+        // and the performance timeline to match our fixed forecast fixture.
+        await page.evaluate(
           () =>
-            performance.getEntriesByName("first-contentful-paint").length > 0,
+            new Promise((done) => {
+              const observer = new PerformanceObserver((list) => {
+                if (!list.getEntriesByName("first-contentful-paint").length) {
+                  return;
+                }
+                observer.disconnect();
+                done(true);
+              });
+              observer.observe({ type: "paint", buffered: true });
+            }),
         );
         await expect(page.locator("#favorites")).toBeVisible({
           visible: count > 0,
@@ -1288,4 +1302,60 @@ test("a city selection supersedes a pending foreground fix", async ({
   expect(
     api.forecastRequests.map((url) => url.searchParams.get("latitude")),
   ).toEqual(["22.63", "35.69"]);
+});
+
+test("advances a delayed forecast to the hour of arrival", async ({ page }) => {
+  const { promise, resolve } = Promise.withResolvers();
+  await page.route(FORECAST, async (route) => {
+    await promise;
+    return route.fallback();
+  });
+  const request = page.waitForRequest(FORECAST);
+  await page.goto("./");
+  await request;
+  await page.clock.setFixedTime(new Date("2026-11-19T03:45:00Z"));
+  resolve();
+  await expect(page.locator("#status")).toContainText("最後更新");
+  expect(await page.locator("#hourly-list > li.hour").count()).toBe(23);
+  await expect(page.locator("#condition-text")).toContainText("預報推估");
+});
+
+test("drops expired now and today after sleeping beyond the hourly forecast", async ({
+  page,
+  api,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-11-19T02:45:00Z"));
+  await page.goto("./");
+  await expectForecastRendered(page);
+  api.allowConsoleError(/status of 400|Forecast request failed/);
+  await page.route(FORECAST, (route) =>
+    route.fulfill({ status: 400, json: { error: true } }),
+  );
+  await page.clock.setFixedTime(new Date("2026-11-20T03:45:00Z"));
+  await returnToTab(page);
+  await expect(page.locator("#status")).toHaveAttribute("data-tone", "error");
+  expect(await page.locator("#hourly-list > li.hour").count()).toBe(0);
+  await expect(page.locator("#daily-list > li.day")).toHaveCount(0);
+  await expect(page.locator("#temperature")).toHaveText("--°");
+  await expect(page.locator("#place-name")).toHaveText("台北（預設）");
+});
+
+test("rejects a response that expired while the tab slept", async ({
+  page,
+  api,
+}) => {
+  const { promise, resolve } = Promise.withResolvers();
+  api.allowConsoleError(/Forecast request failed/);
+  await page.route(FORECAST, async (route) => {
+    await promise;
+    return route.fallback();
+  });
+  const request = page.waitForRequest(FORECAST);
+  await page.goto("./");
+  await request;
+  await page.clock.setFixedTime(new Date("2026-11-20T03:45:00Z"));
+  resolve();
+  await expect(page.locator("#status")).toContainText("預報已過期");
+  await expect(page.locator("#hourly-list > li.hour")).toHaveCount(0);
+  await expect(page.locator("#daily-list > li.day")).toHaveCount(0);
 });

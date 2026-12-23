@@ -67,6 +67,8 @@ const REFRESH_CHECK_MS = 60_000;
 /** Data younger than this is not refetched just because the hour changed. */
 const MIN_CATCH_UP_REFRESH_AGE_MS = 5 * 60_000;
 
+class ExpiredForecastError extends Error {}
+
 /**
  * @param {string} status
  * @param {string | null} notice
@@ -635,7 +637,19 @@ export class App {
     const place = this.place;
     if (!forecast || !place) return;
     const caught = catchUpForecast(forecast, now.getTime());
-    if (!caught || caught.hourly[0].time === forecast.hourly[0].time) return;
+    if (!caught) {
+      // No hour or day remains to label "now" or "today". A failed
+      // replacement must not bring the expired readings back on screen.
+      this.forecast = null;
+      this.fetchedAt = 0;
+      this.view.renderUnavailable();
+      this.view.renderStatus(t("status.expired"), "warning");
+      if (!returning && !this.busy && this.isRetryDue()) {
+        void this.refresh({ background: true });
+      }
+      return;
+    }
+    if (caught.hourly[0].time === forecast.hourly[0].time) return;
     this.forecast = caught;
     this.view.renderForecast(caught, place);
     // An estimate should be short-lived: fetch real observations, unless the
@@ -698,7 +712,7 @@ export class App {
     }
 
     try {
-      const { forecast, data } = await fetchForecastData(place, {
+      const { forecast: response, data } = await fetchForecastData(place, {
         units: this.preferences.units,
         forecastDays: this.config.forecastDays,
         hourlySlots: this.config.hourlySlots,
@@ -707,8 +721,12 @@ export class App {
         signal: controller.signal,
       });
       if (controller !== this.request) return;
+      // A response started before sleep may span an hour or a day boundary.
+      const receivedAt = Date.now();
+      const forecast = catchUpForecast(response, receivedAt);
+      if (!forecast) throw new ExpiredForecastError();
       this.forecast = forecast;
-      this.fetchedAt = Date.now();
+      this.fetchedAt = receivedAt;
       this.failures = 0;
       this.setClockZone(forecast.timezone, forecast.utcOffsetSeconds);
       this.view.renderForecast(forecast, place);
@@ -720,7 +738,11 @@ export class App {
       this.failures += 1;
       this.failedAt = Date.now();
       this.restoreUnits();
-      const parts = [describeError(error)];
+      const parts = [
+        error instanceof ExpiredForecastError
+          ? t("status.expired")
+          : describeError(error),
+      ];
       if (this.forecast) {
         parts.push(t("status.stale", { time: this.staleTime() }));
       } else {
