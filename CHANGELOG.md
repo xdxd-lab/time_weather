@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-24
+
 ### 新增
 
 - 使用滑鼠時，可用前後按鈕分頁查看逐時預報。觸控螢幕仍可左右滑動，氣溫趨勢圖下方新增起點、中段及終點時間。
@@ -149,7 +151,8 @@
 - 新增嚴格的 Content Security Policy，移除所有行內腳本與樣式。
 - 送出的座標四捨五入至約 1 公里；不儲存裝置位置。
 
-[Unreleased]: https://github.com/xdxd-lab/time_weather/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/xdxd-lab/time_weather/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/xdxd-lab/time_weather/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/xdxd-lab/time_weather/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/xdxd-lab/time_weather/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/xdxd-lab/time_weather/compare/v1.2.0...v1.3.0
