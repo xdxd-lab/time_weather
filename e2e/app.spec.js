@@ -1808,3 +1808,112 @@ test("discards a late English alternative when another query takes over", async 
   await cancelled;
   await expect(page.getByRole("option").first()).toContainText("東京");
 });
+
+test("keeps daily keyboard focus across forecast updates", async ({ page }) => {
+  await page.goto("./");
+  await expectForecastRendered(page);
+  const summaries = page.locator("#daily-list summary");
+  const day = summaries.nth(2);
+  await day.focus();
+  await day.press("Enter");
+  const expanded = page.locator("#daily-list details[open]");
+  const date = await expanded.getAttribute("data-date");
+  for (const removed of [false, true]) {
+    const old = await day.elementHandle();
+    if (removed) {
+      const data = forecastResponse();
+      data.daily.time = data.daily.time.slice(0, 2);
+      await page.route(FORECAST, (route) => route.fulfill({ json: data }));
+    }
+    await page.locator("#refresh-button").dispatchEvent("click");
+    await old.waitForElementState("hidden");
+    await expect(removed ? summaries.first() : day).toBeFocused({
+      timeout: 1500,
+    });
+    if (!removed) {
+      await expect(expanded).toHaveAttribute("data-date", date ?? "");
+    }
+  }
+});
+
+test("keeps search description in sync with visible results", async ({
+  page,
+}) => {
+  await page.goto("./");
+  const input = page.locator("#search-input");
+  await searchTokyo(page);
+  await expect(input).toHaveAccessibleDescription(/找到 2 個地點/);
+  await input.press("Escape");
+  await expect(input).not.toHaveAccessibleDescription(/找到 2 個地點/);
+  await input.press("ArrowDown");
+  await expect(input).toHaveAccessibleDescription(/找到 2 個地點/);
+  await input.fill("");
+  await expect(input).not.toHaveAccessibleDescription(/找到 2 個地點/);
+  await searchTokyo(page);
+  await input.fill("T");
+  await expect(input).not.toHaveAccessibleDescription(/找到 2 個地點/);
+});
+
+test("keeps hourly card still for location notices at 320px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("./");
+  await expectForecastRendered(page);
+  const offsets = await page.evaluate(async () => {
+    const { t } = await import("./src/i18n.js");
+    const status = document.querySelector("#status");
+    const card = document.querySelector(".hourly-card");
+    const top = card.getBoundingClientRect().top;
+    const shifts = {};
+    for (const reason of [
+      "denied",
+      "insecure",
+      "unsupported",
+      "unavailable",
+      "timeout",
+      "previous",
+    ]) {
+      status.dataset.tone = reason === "previous" ? "warning" : "info";
+      status.textContent =
+        t("status.updated", { time: "10:45" }) +
+        "\n" +
+        t(`geo.${reason}`, { name: "台北" });
+      shifts[reason] = card.getBoundingClientRect().top - top;
+    }
+    return shifts;
+  });
+  expect(offsets).toEqual({
+    denied: 0,
+    insecure: 0,
+    unsupported: 0,
+    unavailable: 0,
+    timeout: 0,
+    previous: 0,
+  });
+});
+
+for (const width of [320, 360, 1280]) {
+  test(`keeps clock weekday together at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("./");
+    await expectForecastRendered(page);
+    const date = page.locator("#clock-date");
+    await expect(date).toContainText("星期四");
+    const layout = await date.evaluate(async (node) => {
+      await document.fonts.ready;
+      const range = document.createRange();
+      const last = /** @type {Text} */ (
+        node.lastChild?.lastChild ?? node.lastChild
+      );
+      range.setStart(last, last.length - 3);
+      range.setEnd(last, last.length);
+      return {
+        lines: new Set([...range.getClientRects()].map((rect) => rect.top))
+          .size,
+        overflow: document.documentElement.scrollWidth > window.innerWidth,
+      };
+    });
+    expect(layout).toEqual({ lines: 1, overflow: false });
+  });
+}

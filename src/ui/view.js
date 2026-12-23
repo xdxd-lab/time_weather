@@ -100,7 +100,18 @@ export class WeatherView {
   renderClock(now, zone) {
     const { time, date } = formatClock(now, this.locale, zone.timeZone);
     setText(this.clockTime, time);
-    setText(this.clockDate, date);
+    if (this.clockDate.textContent !== date) {
+      // Keep the Chinese weekday intact while allowing the date to wrap.
+      const weekday = date.match(/星期[一二三四五六日天]$/u)?.[0];
+      if (weekday) {
+        this.clockDate.replaceChildren(
+          date.slice(0, -weekday.length),
+          createElement("span", "clock-weekday", weekday),
+        );
+      } else {
+        setText(this.clockDate, date);
+      }
+    }
     setText(
       this.clockLabel,
       zone.remote ? t("clock.remote") : t("clock.local"),
@@ -333,6 +344,9 @@ export class WeatherView {
     );
     const floor = Math.min(...values);
     const span = Math.max(...values) - floor || 1;
+    const focusedDate = this.dailyList
+      .querySelector("details:focus-within")
+      ?.getAttribute("data-date");
     const opened =
       this.dailyList.dataset.place === placeId
         ? new Set(
@@ -410,6 +424,10 @@ export class WeatherView {
       return item;
     });
     this.dailyList.replaceChildren(...items);
+    if (focusedDate) {
+      const index = days.findIndex((day) => day.date === focusedDate);
+      (items[index] ?? items[0])?.querySelector("summary")?.focus();
+    }
   }
 
   /** Clears weather values after a failure with no data to fall back on. */

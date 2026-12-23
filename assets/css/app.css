@@ -598,6 +598,9 @@ body[data-daylight="night"] .hero {
   text-align: right;
   overflow-wrap: anywhere;
 }
+.clock-weekday {
+  white-space: nowrap;
+}
 .status-row {
   display: flex;
   align-items: center;

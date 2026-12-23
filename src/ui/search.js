@@ -284,12 +284,17 @@ export class PlaceSearch {
 
   open() {
     this.options.panel.hidden = false;
+    this.options.input.setAttribute(
+      "aria-describedby",
+      this.options.message.id,
+    );
     this.options.input.setAttribute("aria-expanded", "true");
   }
 
   close() {
     this.cancel();
     this.options.panel.hidden = true;
+    this.options.input.removeAttribute("aria-describedby");
     this.options.input.setAttribute("aria-expanded", "false");
     this.options.input.removeAttribute("aria-activedescendant");
   }
