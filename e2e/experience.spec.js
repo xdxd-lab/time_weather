@@ -208,3 +208,132 @@ test("audio stays opt-in and keyboard accessible and handles a missing track", a
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute("data-playing", "false");
 });
+
+test("defers journal artwork until near viewport and reloads it after rerender", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(now);
+  const imageRequests = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith(".jpg")) {
+      imageRequests.push(new URL(request.url()).pathname);
+    }
+  });
+  await page.goto("./");
+  const art = page.locator(".sky-art");
+  await expect(art).toHaveAttribute("data-src", /observatory\.jpg$/);
+  await expect(art).not.toHaveAttribute("src", /\.jpg$/);
+  expect(imageRequests).toEqual([]);
+  await art.scrollIntoViewIfNeeded();
+  await expect(art).toHaveJSProperty("naturalWidth", 1280);
+  expect(imageRequests).toHaveLength(1);
+  await page.locator(".sky-filter").nth(2).click();
+  await expect(art).toHaveAttribute("data-src", /aurora\.jpg$/);
+  await art.scrollIntoViewIfNeeded();
+  await expect(art).toHaveJSProperty("naturalWidth", 1120);
+});
+
+test("loads journal cover without IntersectionObserver", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(now);
+  await page.addInitScript(() => {
+    window.IntersectionObserver = undefined;
+  });
+  await page.goto("./");
+  await expect(page.locator(".sky-art")).toHaveAttribute(
+    "src",
+    /observatory\.jpg$/,
+  );
+});
+
+test("distinguishes publication gaps, uncertain launch windows and verified countdowns", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 850 });
+  await page.route("**/src/sky-data.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body:
+        "export default " +
+        JSON.stringify({
+          updated: now,
+          latestNews: now - 86400001,
+          launchConflict: true,
+          events: ["tentative", "hold", "verify", "scheduled", "scheduled"].map(
+            (kind, i) => ({
+              ...scheduled,
+              kind,
+              title: "Mission " + i,
+              url: scheduled.url + i + "/",
+              countdown: i === 4,
+              revised: now - 14 * 86400000,
+            }),
+          ),
+        }),
+    }),
+  );
+  await page.goto("./");
+  const footer = page.locator(".sky-footer");
+  await expect(footer).toContainText("NASA");
+  await expect(footer).toContainText("已略過");
+  const kicker = page.locator(".sky-kicker");
+  for (const [i, expected] of [
+    "時間待確認",
+    "倒數暫停",
+    "發射時間待查證",
+    "預定發射",
+    "預定發射 · 約 2 小時 0 分後",
+  ].entries()) {
+    await page.locator(".sky-row").nth(i).click();
+    await expect(kicker).toHaveText(expected);
+    await expect(page.locator(".sky-desc")).toContainText(
+      "任務資料修訂於 2026/11/05",
+    );
+    if (i === 1) {
+      await page.locator(".sky-art").evaluate((img) => img.decode());
+      await page
+        .locator("#sky")
+        .screenshot({ path: testInfo.outputPath("sky-hold.png") });
+    }
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+});
+
+test("marks an old hold as historical on the card and timeline without a countdown", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 850 });
+  await page.route("**/src/sky-data.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body:
+        "export default " +
+        JSON.stringify({
+          updated: now - 10800001,
+          events: [
+            {
+              ...scheduled,
+              title: "Test flight",
+              kind: "hold",
+              revised: now - 14400000,
+            },
+          ],
+        }),
+    }),
+  );
+  await page.goto("./");
+  const expected = "上次倒數暫停，目前狀態待查證";
+  await expect(page.locator(".sky-kicker")).toHaveText(expected);
+  await expect(page.locator(".sky-meta")).toContainText(expected);
+  await page.locator("#sky").scrollIntoViewIfNeeded();
+  await page.locator(".sky-art").evaluate((img) => img.decode());
+  await page
+    .locator("#sky")
+    .screenshot({ path: testInfo.outputPath("sky-last-hold.png") });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+});

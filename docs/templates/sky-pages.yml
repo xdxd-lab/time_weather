@@ -1,0 +1,139 @@
+name: Sky Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 * * * *"
+
+permissions: {}
+concurrency:
+  group: sky-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'xdxd-lab/time_weather' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      updated: ${{ steps.marker.outputs.updated }}
+      air_marker: ${{ steps.marker.outputs.air_marker }}
+      air_ok: ${{ steps.marker.outputs.air_ok }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run check
+      - name: Refresh all feeds and validate the public site
+        run: npm run build:pages
+      - name: Reject superseded commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - name: Record validated snapshot time
+        id: marker
+        run: |
+          npm run check:freshness < _site/freshness.json
+          if npm run check:air -- --snapshot _site/air-snapshot.json < _site/air-freshness.json; then
+            echo "air_marker=$(sha256sum _site/air-freshness.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+            echo "air_ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "air_ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Air quality refresh failed. Check air-freshness.json separately."
+            echo "Air quality is degraded or inconsistent. Sky deployment can proceed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "updated=$(jq -er '.updated' _site/freshness.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site/
+      - name: Report build failure
+        if: failure()
+        run: |
+          echo "::error::Pages build failed. Check main SHA, validation and feed availability."
+          echo "No deployment requested. Inspect the failed step and retry on current main." >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Reject superseded commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - name: Reject artifacts delayed by approval or retries
+        env:
+          UPDATED: ${{ needs.build.outputs.updated }}
+        run: |
+          [[ "$UPDATED" =~ ^[0-9]{13}$ ]]
+          age=$(( $(date +%s%3N) - UPDATED ))
+          (( age >= 0 && age <= 10800000 ))
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Report deployment failure
+        if: failure()
+        run: |
+          echo "::error::Pages deployment failed. Inspect github-pages before retrying."
+          echo "Check the active deployment and Pages source before retrying." >> "$GITHUB_STEP_SUMMARY"
+
+  air-monitor:
+    needs: build
+    if: needs.build.outputs.air_ok != 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Alert on degraded air quality data
+        run: |
+          echo "::error::Air data is missing, partial, stale, inconsistent or using a fallback. Inspect air-freshness.json."
+          exit 1
+
+  published-air:
+    needs: [build, deploy]
+    if: needs.build.outputs.air_ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Verify this release at the current UTC hour
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.build.outputs.air_marker }}
+        run: |
+          base=https://xdxd-lab.github.io/time_weather
+          marker="$RUNNER_TEMP/air-freshness.json"
+          snapshot="$RUNNER_TEMP/air-snapshot.json"
+          fetch_json() {
+            curl --fail --silent --show-error --location --max-redirs 0 --max-time 15 --max-filesize "$1" "$base/$2" -o "$3"
+          }
+          for delay in 0 10 30; do
+            sleep "$delay"
+            if fetch_json 1024 air-freshness.json "$marker" &&
+               [[ "$(sha256sum "$marker" | cut -d ' ' -f 1)" == "$EXPECTED" ]] &&
+               fetch_json 65536 air-snapshot.json "$snapshot" &&
+               node scripts/check-freshness.mjs --air --snapshot "$snapshot" < "$marker"; then
+              exit 0
+            fi
+          done
+          echo "::error::Published air data is incomplete, stale or does not match this release. Check both JSON files."
+          exit 1

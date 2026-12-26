@@ -71,25 +71,26 @@ export function parseNasa(xml) {
   });
 }
 
-export function parseKp(rows) {
-  if (
-    !Array.isArray(rows) ||
-    !rows.some((r) => r.time_tag && Number.isFinite(r.kp))
-  ) {
-    throw new Error("Invalid NOAA response");
-  }
-  return rows.flatMap((r) => {
-    const time = Date.parse(r.time_tag + "Z");
+export function parseKp(rows, now) {
+  if (!Array.isArray(rows)) throw new Error("Invalid NOAA response");
+  // A quiet interval still proves coverage. A successful download of old
+  // intervals must not turn a gap at the snapshot time into an all-clear.
+  let covered = false;
+  const events = rows.flatMap((r) => {
+    const time = Date.parse(r?.time_tag + "Z");
     if (
       !Number.isFinite(time) ||
       !Number.isFinite(r.kp) ||
       r.kp < 0 ||
-      (r.kp < 5 && !/^G[1-5]$/u.test(r.noaa_scale)) ||
       r.kp > 9 ||
       !["predicted", "observed", "estimated"].includes(r.observed)
     ) {
       return [];
     }
+    if (now === undefined || (time <= now && now < time + 3 * hour)) {
+      covered = true;
+    }
+    if (r.kp < 5 && !/^G[1-5]$/u.test(r.noaa_scale)) return [];
     return [
       {
         category: "weather",
@@ -103,61 +104,165 @@ export function parseKp(rows) {
       },
     ];
   });
+  if (!covered) throw new Error("No valid NOAA interval at snapshot time");
+  return events;
 }
 
-export function parseLaunches(feed) {
+function launchRows(feed) {
   if (!Array.isArray(feed.results)) {
     throw new Error("Invalid Launch Library response");
   }
-  return feed.results.flatMap((r) => {
-    const title = clean(r?.name);
-    const status = r?.status?.abbrev;
-    const statuses = {
-      Go: "scheduled",
-      TBC: "tentative",
-      Hold: "hold",
-      Success: "confirmed",
-      Failure: "failure",
-      Partial: "partial",
-    };
-    const kind = Object.hasOwn(statuses, status) ? statuses[status] : null;
-    if (
-      !title ||
-      typeof kind !== "string" ||
-      !/^[-a-z0-9]+$/u.test(r.slug ?? "")
-    ) {
-      return [];
+  return feed.results;
+}
+
+export function parseLaunches(feed) {
+  return launchRows(feed).map(parseLaunch).filter(Boolean);
+}
+
+// Never interpret a provider timestamp in the build machine's local zone.
+function launchTime(value) {
+  return typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u.test(
+      value,
+    )
+    ? Date.parse(value)
+    : NaN;
+}
+
+function parseLaunch(r) {
+  const title = clean(r?.name);
+  const status = r?.status?.abbrev;
+  const statuses = {
+    Go: "scheduled",
+    TBC: "tentative",
+    Hold: "hold",
+    Success: "confirmed",
+    Failure: "failure",
+    "Partial Failure": "partial",
+  };
+  const kind =
+    typeof status === "string" && Object.hasOwn(statuses, status)
+      ? statuses[status]
+      : null;
+  if (
+    !title ||
+    typeof kind !== "string" ||
+    typeof r.slug !== "string" ||
+    !/^[-a-z0-9]+$/u.test(r.slug)
+  ) {
+    return null;
+  }
+  const done = ["confirmed", "failure", "partial"].includes(kind);
+  const time = launchTime(done ? r.net : (r.window_start ?? r.net));
+  const finish = done
+    ? time
+    : launchTime(r.window_end ?? r.window_start ?? r.net);
+  if (
+    !Number.isFinite(time) ||
+    !Number.isFinite(finish) ||
+    finish < time ||
+    (!done &&
+      r.net_precision !== undefined &&
+      r.net_precision !== null &&
+      !["Second", "Minute", "Hour"].includes(r.net_precision.name))
+  ) {
+    return null;
+  }
+
+  return {
+    category: "space",
+    title,
+    region: clean(r.pad?.location?.name),
+    time,
+    end: finish,
+    kind,
+    source: "The Space Devs",
+    url: "https://spacelaunchnow.app/launch/" + r.slug + "/",
+  };
+}
+
+// Reconcile before discarding imprecise or out-of-range dates. A newer
+// placeholder can supersede yesterday's precise launch window.
+function reconcileLaunches(feeds, now) {
+  const groups = new Map();
+  const ids = new Map();
+  for (const { row } of feeds) {
+    if (typeof row?.id === "string" && row.id && typeof row.slug === "string") {
+      ids.set(row.slug, row.id);
     }
-    const done = ["confirmed", "failure", "partial"].includes(kind);
-    const time = Date.parse(done ? r.net : (r.window_start ?? r.net));
-    const finish = Date.parse(r.window_end);
+  }
+  for (const entry of feeds) {
+    const { row } = entry;
+    const id = (typeof row?.id === "string" && row.id) || ids.get(row?.slug);
+    if (!id && typeof row?.slug !== "string") continue;
+    const key = id ? "id:" + id : "slug:" + row.slug;
+    if (!groups.has(key)) groups.set(key, []);
+    const changed = launchTime(row.last_updated);
+    const story = parseLaunch(row);
+    groups.get(key).push({ ...entry, changed, story });
+  }
+  const events = [];
+  let uncertain = false;
+  for (const group of groups.values()) {
+    const dated = group.every(
+      ({ changed }) =>
+        Number.isFinite(changed) && changed > 0 && changed <= now,
+    );
+    const latest = dated
+      ? Math.max(...group.map((entry) => entry.changed))
+      : null;
+    const candidates = group.filter(
+      (entry) => !dated || entry.changed === latest,
+    );
+    const { story } = candidates[0];
+    const conflict = candidates.some(
+      ({ story: other }) =>
+        other?.kind !== story?.kind ||
+        other?.time !== story?.time ||
+        other?.end !== story?.end,
+    );
+    const final = ["confirmed", "failure", "partial"].includes(story?.kind);
     if (
-      !Number.isFinite(time) ||
-      (!done &&
-        ["Day", "Month", "Year", "Quarter"].includes(r.net_precision?.name))
+      !story ||
+      conflict ||
+      group.some(({ changed }) => changed > now) ||
+      (final && story.time > now)
     ) {
-      return [];
+      if (
+        group.some(
+          ({ story }) =>
+            story &&
+            story.end >= now - 24 * hour &&
+            story.time <= now + 48 * hour,
+        )
+      ) {
+        uncertain = true;
+      }
+      continue;
     }
-    const end =
-      done || !Number.isFinite(finish) ? time : Math.max(time, finish);
-    return [
-      {
-        category: "space",
-        title,
-        region: clean(r.pad?.location?.name),
-        time,
-        end,
-        kind,
-        source: "The Space Devs",
-        url: "https://spacelaunchnow.app/launch/" + r.slug + "/",
-      },
-    ];
-  });
+    if (dated) story.revised = latest;
+    if (story.kind === "scheduled" && story.end >= now) {
+      const precise = candidates.every(({ row }) =>
+        ["Minute", "Second"].includes(row.net_precision?.name),
+      );
+      if (
+        !dated ||
+        !candidates.some((entry) => entry.upcoming) ||
+        candidates.some(({ row }) => !row.net_precision?.name)
+      ) {
+        story.kind = "verify";
+      } else if (precise) {
+        story.countdown = true;
+      }
+    }
+    events.push(story);
+  }
+  return { events, uncertain };
 }
 
 const parsers = {
-  recent: parseLaunches,
-  launches: parseLaunches,
+  recent: launchRows,
+  launches: launchRows,
   nasa: parseNasa,
   weather: parseKp,
 };
@@ -165,10 +270,26 @@ const parsers = {
 export function snapshot(results, now) {
   const lines = [];
   const incomplete = [];
+  const launches = [];
+  let latestNews;
   for (const [key, parse] of Object.entries(parsers)) {
     try {
-      const parsed = parse(results[key]);
-      if (key === "nasa" && !parsed.length) throw new Error("No valid news");
+      const parsed = parse(results[key], now);
+      if (key === "recent" || key === "launches") {
+        for (const row of parsed) {
+          launches.push({ row, upcoming: key === "launches" });
+        }
+        continue;
+      }
+      if (key === "nasa") {
+        if (!parsed.length) throw new Error("No valid news");
+        latestNews = null;
+        for (const { time } of parsed) {
+          if (time <= now && (latestNews === null || time > latestNews)) {
+            latestNews = time;
+          }
+        }
+      }
       lines.push(...parsed);
     } catch {
       incomplete.push(key);
@@ -177,15 +298,9 @@ export function snapshot(results, now) {
   if (incomplete.length === Object.keys(parsers).length) {
     throw new Error("No valid sky feeds");
   }
-  // Postponements can leave an old unconfirmed entry in the recent feed.
-  // Keep confirmed outcomes first, then the latest upcoming window.
-  const rank = (row) =>
-    ["confirmed", "failure", "partial"].includes(row.kind)
-      ? 2
-      : row.time >= now
-        ? 1
-        : 0;
-  lines.sort((a, b) => rank(b) - rank(a) || b.time - a.time);
+  const resolved = reconcileLaunches(launches, now);
+  lines.push(...resolved.events);
+  lines.sort((a, b) => b.time - a.time);
   const seen = new Set();
   const events = lines
     .filter((row) => {
@@ -205,7 +320,13 @@ export function snapshot(results, now) {
       return true;
     })
     .sort((a, b) => a.time - b.time);
-  return { updated: now, incomplete, events: [...events, ...almanac] };
+  return {
+    updated: now,
+    incomplete,
+    latestNews,
+    launchConflict: resolved.uncertain,
+    events: [...events, ...almanac],
+  };
 }
 
 export async function download(url, timeout = 25000) {
@@ -239,23 +360,80 @@ export async function publish(data) {
   await writeFile(temp, code, { flag: "wx" });
   await rename(temp, target);
 }
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+// Check the retrieval time, not the dates of future launches or annual events.
+export function checkSnapshot(data, now = Date.now()) {
+  if (
+    !Number.isSafeInteger(data?.updated) ||
+    data.updated <= 0 ||
+    !Array.isArray(data.incomplete) ||
+    !Array.isArray(data.events)
+  ) {
+    throw new Error("Invalid sky snapshot");
+  }
+  if (data.incomplete.length) {
+    throw new Error("Missing sources: " + data.incomplete.join(", "));
+  }
+  if (data.updated > now) {
+    throw new Error("Sky snapshot timestamp is in the future");
+  }
+  if (now - data.updated > 12 * hour) {
+    throw new Error("Sky snapshot is older than 12 hours");
+  }
+}
+
+export async function refresh({
+  strict = false,
+  load = download,
+  save = publish,
+} = {}) {
   const results = {};
   // Space launch requests are sequential to respect feed limits.
   for (const [key, url] of Object.entries(feeds)) {
     try {
-      results[key] = await download(url);
-    } catch (error) {
-      console.warn("Sky feed unavailable", key, error.message);
+      results[key] = await load(url);
+    } catch {
+      // Parser errors may contain untrusted response text or workflow commands.
+      console.warn("Sky feed unavailable", key);
     }
   }
   const data = snapshot(results, Date.now());
+  if (strict) checkSnapshot(data);
+  if (data.launchConflict) {
+    console.warn("Skipped conflicting or unverifiable launch records");
+  }
+  if (data.latestNews === null || data.updated - data.latestNews > 24 * hour) {
+    console.info("No NASA publication in the 24-hour display period");
+  }
   if (data.incomplete.length) {
     console.warn("Missing sources:", data.incomplete.join(", "));
   }
-  await publish(data);
+  await save(data);
   console.info("Sky snapshot:", data.events.length, "events");
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  const args = process.argv.slice(2);
+  try {
+    if (
+      args.length > 1 ||
+      (args.length && !["--check", "--strict"].includes(args[0]))
+    ) {
+      throw new Error(
+        "Usage: node scripts/refresh-sky.mjs [--check | --strict]",
+      );
+    }
+    if (args[0] === "--check") {
+      const { default: data } = await import("../src/sky-data.js");
+      checkSnapshot(data);
+      console.info("Sky snapshot OK:", new Date(data.updated).toISOString());
+    } else {
+      await refresh({ strict: args[0] === "--strict" });
+    }
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

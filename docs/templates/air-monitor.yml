@@ -1,0 +1,35 @@
+name: Published sky and air freshness
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "47 * * * *"
+
+permissions:
+  contents: read
+jobs:
+  check-published:
+    if: github.repository == 'xdxd-lab/time_weather' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Check the published air marker against its snapshot
+        shell: bash
+        run: |
+          set -o pipefail
+          curl --fail --silent --show-error --location --max-redirs 0 --max-time 15 --max-filesize 65536 \
+            https://xdxd-lab.github.io/time_weather/air-snapshot.json -o "$RUNNER_TEMP/air-snapshot.json"
+          curl --fail --silent --show-error --location --max-redirs 0 --max-time 15 --max-filesize 1024 \
+            https://xdxd-lab.github.io/time_weather/air-freshness.json | node scripts/check-freshness.mjs --air --snapshot "$RUNNER_TEMP/air-snapshot.json"
+      - name: Check the published sky marker even if air failed
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          curl --fail --silent --show-error --location --max-redirs 0 --max-time 15 --max-filesize 1024 \
+            https://xdxd-lab.github.io/time_weather/freshness.json | node scripts/check-freshness.mjs

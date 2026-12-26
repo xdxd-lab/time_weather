@@ -27,7 +27,13 @@
   "scripts": {
     "dev": "node scripts/serve.mjs",
     "dev:live": "node scripts/serve.mjs --live-sky",
+    "refresh:air": "node scripts/refresh-air.mjs",
     "refresh:sky": "node scripts/refresh-sky.mjs",
+    "refresh:sky:strict": "node scripts/refresh-sky.mjs --strict",
+    "check:sky": "node scripts/refresh-sky.mjs --check",
+    "build:pages": "node scripts/build-pages.mjs",
+    "check:air": "node scripts/check-freshness.mjs --air",
+    "check:freshness": "node scripts/check-freshness.mjs",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -35,6 +41,8 @@
     "test": "node --test \"tests/**/*.test.js\"",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude=\"tests/**\" --test-coverage-lines=95 --test-coverage-branches=85 --test-coverage-functions=90 \"tests/**/*.test.js\"",
     "test:e2e": "playwright test",
+    "test:visual": "playwright test --config visual.config.js",
+    "test:visual:capture": "npm run test:visual -- --ignore-snapshots",
     "check": "npm run lint && npm run format:check && npm run typecheck && npm test"
   },
   "devDependencies": {

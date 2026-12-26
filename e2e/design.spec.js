@@ -54,7 +54,7 @@ test("uses the current reading for Now, its icon and the trend", async ({
   );
   await expect(page.locator("#hourly-trend-line")).toHaveAttribute(
     "d",
-    /^M0\.00 6\.00 /,
+    /^M0\.00 6\.91 /,
   );
 });
 

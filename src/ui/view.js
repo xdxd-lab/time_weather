@@ -21,6 +21,7 @@ import {
   formatWind,
 } from "../format.js";
 import { t } from "../i18n.js";
+import { buildTrend, trendHeight } from "../trend.js";
 import { describeWeather } from "../weather-codes.js";
 import {
   createElement,
@@ -28,6 +29,7 @@ import {
   setText,
   visuallyHidden,
 } from "./dom.js";
+import { AirCard } from "./air.js";
 import { Orbit } from "./orbit.js";
 import { bindCities, bindMotion, HourPicker } from "./interaction.js";
 import { DROPLET_MARKUP, createWeatherIcon } from "./icons.js";
@@ -53,6 +55,7 @@ export class WeatherView {
     bindMotion();
     this.sky = requireElement("sky", HTMLElement);
     this.orbit = new Orbit();
+    this.air = new AirCard();
     this.feelsNow = requireElement("feels-now", HTMLElement);
     this.rainNow = requireElement("rain-now", HTMLElement);
     this.weekSummary = requireElement("week-summary", HTMLElement);
@@ -104,6 +107,10 @@ export class WeatherView {
     this.hourlyTrend = requireElement("hourly-trend", HTMLElement);
     this.hourlyTrendTimes = requireElement("hourly-trend-times", HTMLElement);
     this.hourlyTrendRange = requireElement("hourly-trend-range", HTMLElement);
+    this.trendAxis = requireElement("trend-axis", HTMLElement);
+    this.trendGrid = requireElement("trend-grid", SVGPathElement);
+    this.trendDots = requireElement("trend-dots", HTMLElement);
+    this.trendUnit = requireElement("trend-unit", HTMLElement);
     this.hourlyTrendArea = requireElement("hourly-trend-area", SVGPathElement);
     this.hourlyTrendLine = requireElement("hourly-trend-line", SVGPathElement);
     this.dailyList = requireElement("daily-list", HTMLOListElement);
@@ -121,6 +128,7 @@ export class WeatherView {
   renderClock(now, zone) {
     const { time, date } = formatClock(now, this.locale, zone.timeZone);
     this.orbit.update(now.getTime());
+    this.air.update(now.getTime());
     if (this.clockTime.textContent !== time) {
       this.clockTime.replaceChildren(
         time.slice(0, 5),
@@ -220,6 +228,7 @@ export class WeatherView {
 
   /** @param {Place} place */
   renderPlace(place) {
+    this.air.select(place);
     if (isValidTimeZone(place.timezone)) {
       this.sky.dataset.timezone = place.timezone;
     } else delete this.sky.dataset.timezone;
@@ -234,6 +243,7 @@ export class WeatherView {
 
   /** Shown while waiting for the device's position. */
   renderLocating() {
+    this.air.select(null);
     setText(this.placeName, t("place.locating"));
     setText(this.placeRegion, "");
     this.renderFavoriteState(null);
@@ -431,19 +441,49 @@ export class WeatherView {
       return item;
     });
     this.hourlyList.replaceChildren(...items);
-    const positions = this.renderHourlyTrend(slots);
-    this.hourPicker.render(slots, placeId, positions);
+    const positions = this.renderHourlyTrend(slots, forecast.units);
+    this.hourPicker.render(slots, placeId, positions, forecast.units);
     this.updateHourlyControls();
   }
 
-  /** @param {Forecast["hourly"]} slots */
-  renderHourlyTrend(slots) {
-    const temps = slots.map((slot) => slot.temperature);
-    const values = temps.filter((temperature) => temperature !== null);
-    this.hourlyTrend.hidden = values.length < 2;
-    /** @type {(string | null)[]} */
-    const positions = [];
-    if (this.hourlyTrend.hidden) return positions;
+  clearTrend() {
+    this.hourlyTrendArea.setAttribute("d", "");
+    this.hourlyTrendLine.setAttribute("d", "");
+    this.trendGrid.setAttribute("d", "");
+    this.trendDots.replaceChildren();
+    this.trendAxis.replaceChildren();
+    this.hourlyTrendTimes.replaceChildren();
+    setText(this.trendUnit, "");
+    setText(this.hourlyTrendRange, "");
+  }
+
+  /** @param {Forecast["hourly"]} slots @param {UnitSystem} units */
+  renderHourlyTrend(slots, units) {
+    const trend = buildTrend(slots.map((slot) => slot.temperature));
+    this.hourlyTrend.hidden = !trend;
+    if (!trend) {
+      this.clearTrend();
+      return [];
+    }
+    setText(this.trendUnit, units === "metric" ? "°C" : "°F");
+    this.trendAxis.replaceChildren(
+      ...trend.ticks.map(({ value, y }) => {
+        const tick = createElement("span", "", `${value}°`);
+        tick.style.setProperty("--tick", `${(y / trendHeight) * 100}%`);
+        return tick;
+      }),
+    );
+    this.trendGrid.setAttribute("d", trend.grid);
+    this.trendDots.replaceChildren(
+      ...trend.dots.map(({ index, y }) => {
+        const dot = createElement("span", "trend-dot");
+        dot.style.setProperty("--x", `${(index / (slots.length - 1)) * 100}%`);
+        dot.style.setProperty("--y", `${(y / trendHeight) * 100}%`);
+        return dot;
+      }),
+    );
+    this.hourlyTrendArea.setAttribute("d", trend.area);
+    this.hourlyTrendLine.setAttribute("d", trend.line);
     const lastIndex = slots.length - 1;
     const times = this.hourlyTrendTimes;
     times.replaceChildren(
@@ -462,47 +502,14 @@ export class WeatherView {
     times.append(
       createElement("span", "", formatLocalTime(slots[lastIndex].time)),
     );
-    const low = Math.min(...values);
-    const high = Math.max(...values);
-    const span = high - low;
-    const plotWidth = 240;
-    const line = [];
-    const area = [];
-    let start = null;
-    let last = "";
-    for (const [index, temperature] of temps.entries()) {
-      const x = ((index * plotWidth) / (temps.length - 1)).toFixed(2);
-      if (temperature === null) {
-        positions.push(null);
-        if (start !== null) area.push(`L${last} 44H${start}Z`);
-        start = null;
-        continue;
-      }
-      const y =
-        span === 0 ? "22" : (38 - ((temperature - low) / span) * 32).toFixed(2);
-      positions.push(y);
-      const point = `${x} ${y}`;
-      if (start === null) {
-        start = x;
-        area.push(`M${point}`);
-        line.push(`M${point}`);
-      } else {
-        area.push(`L${point}`);
-        line.push(`L${point}`);
-      }
-      last = x;
-    }
-    if (start !== null) area.push(`L${last} 44H${start}Z`);
-    this.hourlyTrendArea.setAttribute("d", area.join(" "));
-    this.hourlyTrendLine.setAttribute("d", line.join(" "));
     setText(
       this.hourlyTrendRange,
       t("weather.range", {
-        min: formatTemperature(low),
-        max: formatTemperature(high),
+        min: formatTemperature(trend.low),
+        max: formatTemperature(trend.high),
       }),
     );
-    return positions;
+    return trend.positions;
   }
 
   /**
@@ -659,10 +666,7 @@ export class WeatherView {
     );
     // While loading, keep the empty trend frame so nothing below shifts.
     this.hourlyTrend.hidden = !loading;
-    this.hourlyTrendArea.setAttribute("d", "");
-    this.hourlyTrendLine.setAttribute("d", "");
-    this.hourlyTrendTimes.replaceChildren();
-    setText(this.hourlyTrendRange, "");
+    this.clearTrend();
     this.conditionIcon.replaceChildren();
     setText(this.conditionText, condition);
     setText(this.temperature, `${PLACEHOLDER}°`);
