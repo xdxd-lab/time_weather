@@ -1,0 +1,352 @@
+/* Each layer is static by default. Only small, decorative compositor layers
+   move. The environment follows the forecast, not the browser's hour. */
+.atmosphere {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  color: #50889d;
+  opacity: 0.4;
+  background: radial-gradient(ellipse at 95% 0, #ffdfaa80, transparent 53%);
+}
+.atmosphere::before {
+  content: "";
+  position: absolute;
+  inset: -15%;
+  background:
+    radial-gradient(ellipse at 15% 25%, #57afc342, transparent 40%),
+    radial-gradient(ellipse at 80% 48%, #50948636, transparent 40%);
+}
+[data-daylight="night"] .atmosphere {
+  background: radial-gradient(ellipse at 90% 0, #6775aa73, transparent 69%);
+}
+[data-sky="storm"] .atmosphere,
+[data-sky="rain"] .atmosphere {
+  background: linear-gradient(165deg, #6693b060, transparent 65%);
+}
+@media (prefers-color-scheme: dark) {
+  .atmosphere {
+    color: #cddde9;
+    opacity: 0.25;
+  }
+}
+
+.hero {
+  --zenith: #267daa;
+  --dawn: #ffdb93;
+  --ridge: #547c8c;
+  --near: #45818b;
+  --shore: #215364;
+  --forest: #103441;
+  --mist: #f9eed3;
+  --water: #abd5c8;
+  --disc: #fff3be;
+  --veil: 0.29;
+  --hero-ink: #e4f2f6;
+  --hero-mint: #c8f6ec;
+  border: none;
+  background: var(--forest);
+  text-shadow: 0 1px 5px #061c2e54;
+}
+[data-sky="cloudy"] .hero,
+[data-sky="fog"] .hero {
+  --zenith: #4e839e;
+  --dawn: #f1e5c6;
+  --near: #54798b;
+  --veil: 0.78;
+}
+[data-sky="rain"] .hero,
+[data-sky="storm"] .hero {
+  --zenith: #365770;
+  --dawn: #b2c9d0;
+  --near: #456c80;
+  --shore: #27465e;
+  --forest: #102a40;
+  --water: #7fa1b3;
+  --veil: 0.88;
+}
+[data-sky="storm"] .hero {
+  --zenith: #353e60;
+  --dawn: #9595ac;
+}
+[data-sky="snow"] .hero {
+  --zenith: #7295b8;
+  --dawn: #e8f6fe;
+  --near: #7e9db6;
+  --shore: #4d7085;
+  --forest: #223c56;
+  --veil: 0.65;
+}
+[data-daylight="night"] .hero {
+  --zenith: #101e42;
+  --dawn: #817ca9;
+  --ridge: #524f79;
+  --near: #384a75;
+  --shore: #1e3356;
+  --forest: #0c1c35;
+  --water: #62799c;
+  --mist: #9cadd3;
+  --disc: #fff5d7;
+  --hero-mint: #c6defe;
+}
+[data-sky="pending"] .hero {
+  --zenith: #385e71;
+  --dawn: #7fa3ae;
+}
+.hero-art {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: linear-gradient(
+    176deg,
+    var(--zenith) 2%,
+    var(--dawn) 52%,
+    var(--forest) 83%
+  );
+}
+.hero-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #061f32e8, #092539ad 38%, transparent 76%),
+    linear-gradient(0deg, var(--forest) 5%, transparent 49%);
+}
+.heavenly-body {
+  position: absolute;
+  right: 16%;
+  top: 13%;
+  width: min(15%, 95px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--disc);
+  box-shadow:
+    0 0 0 10px #fff6cc16,
+    0 0 0 28px #fff6cc0e,
+    0 0 75px 24px #ffdfa486;
+}
+[data-daylight="night"] .heavenly-body {
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 0 18px #ffe4ab61);
+  width: min(13%, 70px);
+}
+:is(
+    [data-sky="rain"],
+    [data-sky="storm"],
+    [data-sky="fog"],
+    [data-sky="pending"],
+    [data-sky="snow"]
+  )
+  .heavenly-body {
+  display: none;
+}
+.night-stars {
+  display: none;
+  position: absolute;
+  inset: 0 0 62% 0;
+  background-image:
+    radial-gradient(circle at 12% 22%, #fff 1px, transparent 1.6px),
+    radial-gradient(circle at 74% 48%, #ffedb8 1.3px, transparent 2px),
+    radial-gradient(circle at 50% 86%, #c2f3fc 0.7px, transparent 1.3px);
+  background-size:
+    92px 87px,
+    181px 97px,
+    77px 113px;
+  mask-image: linear-gradient(black 40%, transparent);
+}
+[data-daylight="night"]:is([data-sky="clear"], [data-sky="cloudy"])
+  .night-stars {
+  display: block;
+}
+.cloud-bank {
+  position: absolute;
+  inset: 0 -25% 48% -25%;
+  background:
+    radial-gradient(ellipse 25% 17% at 85% 50%, var(--mist), transparent 85%),
+    radial-gradient(ellipse 32% 5% at 64% 58%, var(--mist), transparent 96%),
+    radial-gradient(ellipse 23% 9% at 52% 43%, var(--mist), transparent 85%),
+    radial-gradient(ellipse 22% 3% at 55% 64%, var(--mist), transparent 86%);
+  opacity: var(--veil);
+}
+[data-sky="fog"] .cloud-bank {
+  bottom: 14%;
+}
+.panorama {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--ridge);
+}
+.near {
+  fill: var(--near);
+  opacity: 0.83;
+}
+.shore {
+  fill: var(--shore);
+}
+.mist {
+  fill: var(--mist);
+  opacity: 0.18;
+}
+[data-sky="fog"] .mist {
+  opacity: 0.64;
+}
+.forest,
+.boat {
+  fill: var(--forest);
+}
+.water-edge {
+  stop-color: var(--water);
+}
+.water-deep {
+  stop-color: var(--forest);
+}
+.lanterns {
+  fill: #ffdc8d;
+}
+.reflection {
+  opacity: 0.45;
+}
+.ripples {
+  fill: none;
+  stroke: var(--disc);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  opacity: 0.5;
+}
+.weather-particles {
+  display: none;
+  position: absolute;
+  inset: -120px -32px 0;
+}
+.hero-art .weather-particles {
+  color: #fbffff;
+  opacity: 0.72;
+}
+:is([data-sky="rain"], [data-sky="storm"]) .weather-particles {
+  display: block;
+  background:
+    linear-gradient(107deg, transparent 47%, currentColor 50%, transparent 54%)
+      4px 0 / 16px 38px no-repeat,
+    repeating-linear-gradient(
+      105deg,
+      transparent 0 22px,
+      currentColor 23px,
+      transparent 24px 54px
+    );
+  mask-image: repeating-linear-gradient(
+    0deg,
+    #0006,
+    transparent 21px,
+    transparent 37px,
+    #0004 44px,
+    transparent 60px
+  );
+}
+[data-sky="snow"] .weather-particles {
+  display: block;
+  background:
+    radial-gradient(circle at 15% 39%, currentColor 1px, transparent 2px) 0 0 /
+      43px 60px,
+    radial-gradient(circle at 73% 17%, currentColor 2px, transparent 3px) 0 0 /
+      77px 120px,
+    radial-gradient(circle at 21% 72%, currentColor 1.5px, transparent 2px) 0
+      0 / 113px 120px;
+}
+
+@keyframes drift {
+  to {
+    transform: translate3d(9%, 0, 0);
+  }
+}
+@keyframes sparkle {
+  50% {
+    opacity: 0.52;
+  }
+}
+@keyframes waves {
+  to {
+    transform: translateX(10px);
+    opacity: 0.85;
+  }
+}
+@keyframes sail {
+  to {
+    transform: translate(-32px, 1.8px);
+  }
+}
+@keyframes rain {
+  to {
+    transform: translate(-32px, 120px);
+  }
+}
+@keyframes snow {
+  to {
+    transform: translateY(120px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="on"]:not([data-sky="pending"]) .cloud-bank {
+    animation: drift 19s ease-in-out infinite alternate;
+  }
+  [data-motion="on"] .atmosphere::before {
+    animation: drift 32s ease-in-out infinite alternate;
+  }
+  [data-motion="on"] .night-stars {
+    animation: sparkle 6s ease infinite;
+  }
+  [data-motion="on"] .ripples {
+    animation: waves 5s ease-in-out infinite alternate;
+  }
+  [data-motion="on"] .boat {
+    animation: sail 36s ease-in-out infinite alternate;
+  }
+  [data-motion="on"]:is([data-sky="rain"], [data-sky="storm"])
+    .weather-particles {
+    animation: rain 0.85s linear infinite;
+  }
+  [data-motion="on"][data-sky="storm"] .weather-particles {
+    animation-duration: 0.55s;
+  }
+  [data-motion="on"][data-sky="snow"] .weather-particles {
+    animation: snow 7s linear infinite;
+  }
+}
+@media (forced-colors: active) {
+  .atmosphere,
+  .hero-art {
+    display: none;
+  }
+}
+
+[data-daylight="day"] .heavenly-body svg {
+  display: none;
+}
+[data-sky="cloudy"] .heavenly-body {
+  opacity: 0.62;
+}
+[data-overcast="true"] .heavenly-body {
+  opacity: 0.16;
+  filter: blur(5px);
+}
+[data-twilight="dawn"] .hero {
+  --zenith: #42678f;
+  --dawn: #ffd5a1;
+  --water: #efc6b2;
+  --ridge: #ab8292;
+}
+[data-twilight="dusk"] .hero {
+  --zenith: #504774;
+  --dawn: #f49c74;
+  --water: #c48a87;
+  --ridge: #8d6c8d;
+}
+:is([data-twilight="dawn"], [data-twilight="dusk"]) .heavenly-body {
+  top: 23%;
+}

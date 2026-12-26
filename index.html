@@ -57,6 +57,8 @@
     <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="stylesheet" href="assets/css/app.css" />
+    <link rel="stylesheet" href="assets/css/landscape.css" />
+    <link rel="stylesheet" href="assets/css/sky.css" />
     <!-- Warm the forecast API connection while the scripts load. -->
     <link rel="preconnect" href="https://api.open-meteo.com" crossorigin />
     <script type="module" src="src/main.js"></script>
@@ -64,6 +66,11 @@
          per round trip (no build step bundles it). Kept in sync by
          tests/markup.test.js. -->
     <link rel="modulepreload" href="src/app.js" />
+    <link rel="modulepreload" href="src/astronomy.js" />
+    <link rel="modulepreload" href="src/sky.js" />
+    <link rel="modulepreload" href="src/sounds.js" />
+    <link rel="modulepreload" href="src/ui/orbit.js" />
+    <link rel="modulepreload" href="src/ui/interaction.js" />
     <link rel="modulepreload" href="src/api/forecast.js" />
     <link rel="modulepreload" href="src/api/geocoding.js" />
     <link rel="modulepreload" href="src/api/http.js" />
@@ -80,7 +87,8 @@
     <link rel="modulepreload" href="src/ui/view.js" />
     <link rel="modulepreload" href="src/weather-codes.js" />
   </head>
-  <body data-sky="clear" data-daylight="day">
+  <body data-sky="pending" data-daylight="day">
+    <div class="atmosphere" aria-hidden="true"><div class="weather-particles"></div></div>
     <a class="skip-link" href="#main">跳到主要內容</a>
 
     <header class="topbar">
@@ -98,6 +106,19 @@
         </div>
       </div>
 
+      <nav class="jumps" aria-label="頁面導覽">
+        <a href="#orbit">日月運行</a>
+        <a href="#sky">天地奇聞</a>
+      </nav>
+      <div class="experience">
+        <button type="button" id="motion-toggle" class="icon-button" aria-label="背景動畫" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 8h9a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M4 16h8a3 3 0 1 1-3 3" />
+            <path class="motion-strike" d="M3 3l18 18" />
+          </svg>
+        </button>
+        <div id="sounds"></div>
+      </div>
       <div class="toolbar">
         <form id="search-form" class="search" role="search" novalidate>
           <label class="visually-hidden" for="search-input">搜尋城市</label>
@@ -178,7 +199,9 @@
 
     <div id="favorites" class="favorites" role="group" aria-labelledby="favorites-label" hidden>
       <span id="favorites-label" class="favorites-label"></span>
+      <button type="button" class="city-page" id="cities-prev" aria-label="查看前面的收藏城市" aria-controls="favorite-list" hidden>‹</button>
       <div id="favorite-list" class="favorite-list"></div>
+      <button type="button" class="city-page" id="cities-next" aria-label="查看後面的收藏城市" aria-controls="favorite-list" hidden>›</button>
     </div>
 
     <main id="main" class="layout" tabindex="-1">
@@ -189,19 +212,58 @@
         aria-busy="true"
       >
         <div class="hero-art" aria-hidden="true">
-          <svg class="hero-horizon" viewBox="0 0 440 300" fill="none">
-            <circle cx="298" cy="130" r="74" />
-            <circle cx="298" cy="130" r="96" />
-            <circle cx="298" cy="130" r="118" />
-            <path
-              d="M298 0v260M156 130h284M0 218c80 8 94-70 180-64 55 5 77 49 140 54 58 5 95-22 120-34M0 242c80-2 119-52 188-52 74 0 109 44 178 34 31-4 54-18 74-27M0 274c78 1 120-34 186-39 79-6 113 31 172 25 39-3 58-8 82-18"
-            />
-            <path
-              class="hero-stars"
-              d="M189 79h8m-4-4v8m179-72h8m-4-4v8m28 150h8m-4-4v8m-246-17h4m-2-2v4"
-            />
+          <div class="heavenly-body">
+            <svg viewBox="0 0 64 64" aria-hidden="true"><use href="#moon-face" /></svg>
+          </div>
+          <div class="night-stars"></div>
+          <div class="cloud-bank"></div>
+          <svg class="panorama" viewBox="0 0 640 420" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="ridge" x2="0" y2="1">
+                <stop stop-color="currentColor" offset="0"/>
+                <stop stop-color="currentColor" stop-opacity=".28" offset="1"/>
+              </linearGradient>
+              <linearGradient id="lake" x2=".1" y2="1">
+                <stop class="water-edge" offset="0"/>
+                <stop class="water-deep" offset=".8"/>
+              </linearGradient>
+              <path id="pine" d="M0 0l-3 11 2-1-5 9 3-1-5 9 6-2v6h4v-6l6 2-6-10 4 2-5-9 2 1Z"/>
+              <g id="grove">
+                <use href="#pine" transform="translate(0 8) scale(.75)"/>
+                <use href="#pine" x="8"/>
+                <use href="#pine" transform="translate(16 13) scale(.56)"/>
+                <use href="#pine" transform="translate(24 5) scale(.88)"/>
+              </g>
+            </defs>
+            <path class="far" fill="url(#ridge)" d="M0 130L68 151 117 135 145 143 188 129 216 148 272 165 302 148 353 170 381 154 394 158 427 128 444 133 478 161 496 164 511 173 559 132 575 128 594 111 609 116 640 100V269H0Z"/>
+            <path class="near" d="M0 174L95 158 150 192 220 176 295 191 326 182 373 204 411 186 431 193 463 202 487 188 523 175 541 159 557 165 590 145 606 144 640 121V245H0Z"/>
+            <path class="mist" d="M230 192Q350 185 407 193T650 167V249H250Z"/>
+            <path class="shore" d="M640 148L587 168 542 181 523 199 512 198 487 213 462 221 447 228H640Z"/>
+            <g class="shore">
+              <use href="#grove" transform="translate(612 119) scale(1.2)"/>
+              <use href="#grove" transform="translate(584 149) scale(.7)"/>
+              <use href="#grove" transform="translate(521 179) scale(.58)"/>
+              <use href="#grove" transform="translate(498 192) scale(.41)"/>
+              <path d="M559 182v-23h20v23Zm-6-26q11 1 16-7 5 8 16 7l-6 4h-20Zm8-3v-10h16v10Zm-5-13q8 0 13-9 5 9 13 9l-5 4h-16Zm12-5v-10h2v10Z"/>
+              <path class="lanterns" d="M564 163h3v5h-3Zm7 0h3v5h-3Zm-4-18h4v4h-4Z"/>
+            </g>
+            <path d="M0 225H640V420H0Z" fill="url(#lake)"/>
+            <path class="shore reflection" d="M640 225H447l47 8-8 3 53 2-7 5 65 3-21 4 64 5Z"/>
+            <path class="ripples" d="M398 229h37m13 0h10m-27 5h39m-66 3h33m-19 6h42m9 2h17m-121 4h59m-8 6h62m-47 7h35m66-32h67m-87 7h38m-12 22h66m-217 8h41"/>
+            <g class="boat">
+              <path d="M450 253h41l-6 5h-28Zm19-2v-28l-13 28Zm2-7v-17l9 17Z"/>
+              <path class="lanterns" d="M469 251v-28l-13 28Z"/>
+            </g>
+            <path class="forest" d="M0 168Q151 143 244 212T398 275L363 281L458 296Q555 291 640 228V420H0Z"/>
+            <g class="forest">
+              <use href="#grove" transform="translate(597 181) scale(2.51)"/>
+              <use href="#grove" transform="translate(566 219) scale(1.75)"/>
+              <use href="#grove" transform="translate(543 245) scale(1)"/>
+              <use href="#grove" transform="translate(302 221) scale(1.36)"/>
+              <use href="#grove" transform="translate(331 240) scale(.92)"/>
+            </g>
           </svg>
-          <span id="condition-icon" class="condition-icon"></span>
+          <div class="weather-particles"></div>
         </div>
 
         <div class="now">
@@ -220,10 +282,14 @@
             <div class="now-reading">
               <p id="temperature" class="temperature">--°</p>
               <div class="now-caption">
-                <p id="condition-text" class="condition">讀取天氣中…</p>
+                <div class="condition-line">
+                  <span id="condition-icon" class="condition-icon" aria-hidden="true"></span>
+                  <p id="condition-text" class="condition">讀取天氣中…</p>
+                </div>
                 <p id="temperature-range" class="temperature-range"></p>
               </div>
             </div>
+            <p class="comfort"><span id="feels-now">體感 --</span><span id="rain-now">降雨機率 --</span></p>
           </div>
         </div>
 
@@ -284,6 +350,8 @@
         <ol
           id="hourly-list"
           class="hourly"
+          role="listbox"
+          aria-orientation="horizontal"
           tabindex="0"
           aria-labelledby="hourly-title"
           aria-describedby="hourly-hint"
@@ -294,6 +362,8 @@
           <p class="hourly-trend-heading">
             <span>氣溫趨勢</span><span id="hourly-trend-range"></span>
           </p>
+          <p class="trend-reading" id="trend-reading"></p>
+          <div class="trend-plot" id="trend-plot" tabindex="0" role="slider" aria-label="逐時氣溫與降雨機率" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-disabled="true">
           <svg
             class="hourly-trend-chart"
             viewBox="0 0 240 44"
@@ -305,6 +375,8 @@
             <path id="hourly-trend-area" class="trend-area" />
             <path id="hourly-trend-line" class="trend-line" />
           </svg>
+            <span class="trend-guide" id="trend-guide" aria-hidden="true" hidden></span>
+          </div>
           <div id="hourly-trend-times" class="hourly-trend-times"></div>
         </div>
       </section>
@@ -454,11 +526,63 @@
             <p class="section-tag">展望</p>
             <h2 id="daily-title" class="card-title">7 日預報</h2>
           </div>
-          <p class="card-hint">點選日期看詳情</p>
+          <div class="card-hint"><span id="week-summary"></span><span class="day-hint">點選日期看詳情</span></div>
         </div>
         <ol id="daily-list" class="daily">
           <li class="list-placeholder">載入中…</li>
         </ol>
+      </section>
+      <section id="sky" class="card" aria-label="天地奇聞"></section>
+      <section id="orbit" class="card orbit" aria-labelledby="orbit-title">
+        <div class="card-heading">
+          <div>
+            <p class="section-tag">今日天象</p>
+            <h2 class="card-title" id="orbit-title">日月運行</h2>
+          </div>
+          <p class="card-hint">當地時間・月出落為估算</p>
+        </div>
+        <div class="orbit-body">
+          <div class="orbit-graph">
+            <div class="orbit-legend">
+              <span>太陽</span><span>月亮</span>
+              <span id="orbit-altitude"></span>
+            </div>
+            <div class="orbit-plot">
+              <svg id="orbit-chart" viewBox="0 0 360 120" preserveAspectRatio="none" fill="none" role="img" aria-label="日月高度曲線">
+                <path class="orbit-grid" d="M0 60H360M90 0V120M180 0V120M270 0V120"/>
+                <path id="sun-path"/>
+                <path id="moon-path"/>
+              </svg>
+              <span id="orbit-cursor" aria-hidden="true" hidden><i></i><i></i></span>
+            </div>
+            <div class="orbit-ticks"><span id="orbit-start">00:00</span><span id="orbit-middle">12:00</span><span>24:00</span></div>
+          </div>
+          <div class="orbit-info">
+            <div class="phase-lockup">
+              <svg class="moon-disc" viewBox="0 0 64 64" aria-hidden="true">
+                <circle cx="32" cy="32" r="30" fill="#364960"/>
+                <path id="moon-face" fill="#fff0c2"/>
+                <g fill="#162e4c" opacity=".12">
+                  <circle cx="19" cy="20" r="8"/><circle cx="40" cy="18" r="5"/>
+                  <circle cx="42" cy="40" r="12"/><circle cx="18" cy="45" r="4"/>
+                </g>
+              </svg>
+              <div><strong id="moon-phase">--</strong><p id="moon-lit">--</p></div>
+            </div>
+            <dl class="rise-times">
+              <div><dt>日出</dt><dd id="orbit-sunrise">--</dd></div>
+              <div><dt>日落</dt><dd id="orbit-sunset">--</dd></div>
+              <div><dt>月出</dt><dd id="moon-rise">--</dd></div>
+              <div><dt>月落</dt><dd id="moon-set">--</dd></div>
+            </dl>
+          </div>
+          <div class="observing">
+            <span class="section-tag">未來 24 小時・觀星參考</span>
+            <strong id="observing-hour">--</strong>
+            <p id="observing-factors"></p>
+            <p class="observing-note">比較天文夜間的雲量、降雨機率與月光，未計入地形與光害。</p>
+          </div>
+        </div>
       </section>
     </main>
 

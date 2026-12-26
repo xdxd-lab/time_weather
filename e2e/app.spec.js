@@ -111,7 +111,9 @@ async function expectForecastRendered(page) {
 async function searchTokyo(page) {
   await page.locator("#search-input").fill("Tokyo");
   // The fixture's two malformed entries are dropped.
-  await expect(page.getByRole("option")).toHaveCount(2);
+  await expect(page.locator("#search-results").getByRole("option")).toHaveCount(
+    2,
+  );
 }
 
 test("falls back to Taipei without location access", async ({ page, api }) => {
@@ -211,7 +213,10 @@ test("selects a result by mouse and remembers it", async ({ page, api }) => {
 
   await searchTokyo(page);
   expect(api.geocodingRequests[0].searchParams.get("name")).toBe("Tokyo");
-  await page.getByRole("option", { name: /東京/ }).click();
+  await page
+    .locator("#search-results")
+    .getByRole("option", { name: /東京/ })
+    .click();
 
   await expect(page.locator("#place-name")).toHaveText("東京");
   await expect(page.locator("#search-panel")).toBeHidden();
@@ -389,7 +394,9 @@ test("reuses a pending search and cancels it when the query changes", async ({
     );
     await input.fill("Osaka");
     await aborted;
-    await expect(page.getByRole("option", { name: /大阪/ })).toBeVisible();
+    await expect(
+      page.locator("#search-results").getByRole("option", { name: /大阪/ }),
+    ).toBeVisible();
     expect(queries).toEqual(["Tokyo", "Osaka"]);
   } finally {
     slow.resolve();
@@ -478,7 +485,10 @@ test("shows a searched city's last forecast when the API fails", async ({
   await page.goto("./");
   await expectForecastRendered(page);
   await searchTokyo(page);
-  await page.getByRole("option", { name: /東京/ }).click();
+  await page
+    .locator("#search-results")
+    .getByRole("option", { name: /東京/ })
+    .click();
   await expect(page.locator("#place-name")).toHaveText("東京");
   await expect
     .poll(() =>
@@ -551,7 +561,10 @@ test("clears the previous place's numbers while a new one loads", async ({
     await route.fulfill({ json: forecastResponse(TOKYO_ZONE) });
   });
   await searchTokyo(page);
-  await page.getByRole("option", { name: /東京/ }).click();
+  await page
+    .locator("#search-results")
+    .getByRole("option", { name: /東京/ })
+    .click();
 
   await expect(page.locator("#place-name")).toHaveText("東京");
   await expect(page.locator("#temperature")).toHaveText("--°");
@@ -719,7 +732,10 @@ test("keeps a city chosen while the location prompt waits", async ({
   await page.goto("./");
   await expect(page.locator("#place-name")).toHaveText("台北（預設）");
   await searchTokyo(page);
-  await page.getByRole("option", { name: /東京/ }).click();
+  await page
+    .locator("#search-results")
+    .getByRole("option", { name: /東京/ })
+    .click();
   await expect(page.locator("#place-name")).toHaveText("東京");
   await expectForecastRendered(page);
 
@@ -934,7 +950,10 @@ test.describe("favorite cities", () => {
     await expect(toggle).toBeHidden();
     await expect(row).toBeHidden();
     await searchTokyo(page);
-    await page.getByRole("option", { name: /東京/ }).click();
+    await page
+      .locator("#search-results")
+      .getByRole("option", { name: /東京/ })
+      .click();
     await expectForecastRendered(page);
     await expect(name).toBeFocused();
     await page.keyboard.press("Tab");
@@ -950,7 +969,10 @@ test.describe("favorite cities", () => {
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
 
     await searchTokyo(page);
-    await page.getByRole("option", { name: /台北市/ }).click();
+    await page
+      .locator("#search-results")
+      .getByRole("option", { name: /台北市/ })
+      .click();
     await expect(name).toHaveText("台北市");
     await expect(button).not.toHaveAttribute("aria-current", "true");
     await button.press("Enter");
@@ -1454,7 +1476,10 @@ test("a city selection supersedes a pending foreground fix", async ({
   await returnToTab(page);
   await page.waitForFunction(() => typeof window.finishFix === "function");
   await searchTokyo(page);
-  await page.getByRole("option", { name: /東京/ }).click();
+  await page
+    .locator("#search-results")
+    .getByRole("option", { name: /東京/ })
+    .click();
   await expectForecastRendered(page);
   await page.evaluate(() => window.finishFix());
   await expect(page.locator("#place-name")).toHaveText("東京");
@@ -1536,7 +1561,10 @@ test("merges preference changes from two tabs without changing either displayed 
   await other.goto("./");
   await expectForecastRendered(other);
   await searchTokyo(page);
-  await page.getByRole("option", { name: /東京/ }).click();
+  await page
+    .locator("#search-results")
+    .getByRole("option", { name: /東京/ })
+    .click();
   await expect.poll(saved).toMatchObject({ place: { name: "東京" } });
   await other.locator("#units-imperial").click();
   await expect(other.locator("#detail-feels")).toContainText("°F");
@@ -1800,7 +1828,9 @@ test("offers an explicit English search for an empty Osaka result", async ({
   await expect(page.locator("#search-panel")).toBeVisible();
   expect(api.geocodingRequests).toHaveLength(1);
   await input.press("Enter");
-  await expect(page.getByRole("option")).toContainText("大阪市");
+  await expect(
+    page.locator("#search-results").getByRole("option"),
+  ).toContainText("大阪市");
   expect(
     api.geocodingRequests.map((url) => url.searchParams.get("name")),
   ).toEqual(["大阪", "Osaka"]);
@@ -1838,7 +1868,9 @@ test("discards a late English alternative when another query takes over", async 
   await searchTokyo(page);
   release();
   await cancelled;
-  await expect(page.getByRole("option").first()).toContainText("東京");
+  await expect(
+    page.locator("#search-results").getByRole("option").first(),
+  ).toContainText("東京");
 });
 
 test("keeps daily keyboard focus across forecast updates", async ({ page }) => {

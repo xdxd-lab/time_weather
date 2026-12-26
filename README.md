@@ -1,12 +1,12 @@
 # 何妨吟嘯且徐行 · Time Weather
 
-**在同一頁看城市的當地時間、目前天氣與未來 7 天預報。** 搜尋城市或使用裝置定位，打開瀏覽器就能用。
+**在同一頁看城市的當地時間、天氣、日月運行與前後一天的天地奇聞。** 搜尋城市或使用裝置定位，打開瀏覽器就能用。
 
 [開啟 Time Weather](https://xdxd-lab.github.io/time_weather/) · [開發指南](CONTRIBUTING.md) · [版本紀錄](CHANGELOG.md)
 
 <p>
-  <a href="docs/images/screenshot-desktop.png"><img src="docs/images/screenshot-desktop.png" width="69%" alt="桌面淺色畫面，顯示台北的時鐘、逐時預報、天氣詳情與 7 日預報" /></a>
-  <a href="docs/images/screenshot-mobile-dark.png"><img src="docs/images/screenshot-mobile-dark.png" width="28%" alt="手機深色畫面，顯示收藏城市、台北夜間天氣和跨午夜的逐時預報" /></a>
+  <a href="docs/images/screenshot-desktop.png"><img src="docs/images/screenshot-desktop.png" width="81%" alt="桌面淺色畫面，顯示台北的時鐘、逐時與七日預報、天地奇聞和日月運行" /></a>
+  <a href="docs/images/screenshot-mobile-dark.png"><img src="docs/images/screenshot-mobile-dark.png" width="16%" alt="手機深色畫面，顯示收藏城市、台北夜景、跨午夜逐時預報與月相" /></a>
 </p>
 
 畫面使用固定範例資料，點選圖片可查看原尺寸。
@@ -14,7 +14,10 @@
 ## 使用方式
 
 - **查城市**：輸入中英文地名，點選結果，或用上下鍵選擇後按 Enter。時鐘顯示該地時間，異地時區另標出 UTC 偏移。
-- **看預報**：左右滑動或按箭頭查看未來 24 小時的天氣。展開日期，可看當天的天氣、最高紫外線指數及日出日落時間。
+- **看預報**　左右滑動或按箭頭分頁。點選時段、拖曳氣溫曲線，或用方向鍵、Home 和 End 查看氣溫及降雨機率。展開 7 日預報的日期，能看到當天的天氣、最高紫外線指數及日出日落時間。
+- **看天空**　日月運行圖使用所選城市的時間。月相、月出與月落為本機估算。觀星時段依夜間雲量、降雨機率及月光比較，未計入山勢與光害。
+- **讀天地奇聞**　切換天文奇景、氣象奇景或航太動態，點選時間軸讀摘要與原文。收錄範圍為過去及未來各 24 小時，請留意資料擷取時間與預報標示。
+- **調整背景和音景**　風形按鈕可開關場景動畫，系統要求減少動態時會自動停用。按音波圖示後選曲、播放或調整音量。頁面隱藏時播放會停止。詳見[天地奇聞與自然音景](docs/sky-and-sound.md)。
 - **收藏城市**：選取搜尋結果後，按地名旁的星號，最多可收藏 10 個城市。從頁首切換城市，按亮起的星號即可移除收藏。
 - **使用目前位置**：允許定位後可查看附近天氣。首次定位等待較久或未獲授權時會先顯示台北，仍可手動選城。改用目前位置會保留收藏。
 - **切換單位**：選擇 °C 或 °F，風速與降水量的單位會一起切換。此瀏覽器會記住選擇。
@@ -38,6 +41,8 @@ npm run dev
 
 | 指令 | 用途 |
 | --- | --- |
+| `npm run dev:live` | 本機預覽時由伺服器讀取公開奇聞來源，只在記憶體快取。預設 `npm run dev` 使用專案內的奇聞快照 |
+| `npm run refresh:sky` | 重新擷取公開來源，產生 `src/sky-data.js`。發布前須核對資料，不會自動部署 |
 | `npm run check` | 一次跑完 lint、格式、型別和單元測試 |
 | `npm run test:coverage` | 執行單元測試並檢查覆蓋率 |
 | `npm run test:e2e` | 以 Playwright 驗證真實瀏覽器操作；初次執行前先用 `npx playwright install chromium` 安裝瀏覽器 |
@@ -62,7 +67,7 @@ npm run dev
 - 天氣與預報由 [Open-Meteo](https://open-meteo.com/) 提供，依 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 標示來源。地名來自 [GeoNames](https://www.geonames.org/)。地名搜尋的中文資料可能混用簡繁字或缺漏；找不到時可試 `Taipei`、`Kaohsiung`、`Taichung` 等英文名稱。
 - 預報為數值天氣模式資料。在台灣，警特報與災害性天氣請以[中央氣象署](https://www.cwa.gov.tw/)發布為準。
 - 不使用 Cookie、分析或追蹤程式。預報請求會傳送四捨五入後的座標給 Open-Meteo。資料如何流動及如何修改 API 設定，見[架構與部署](docs/architecture.md)。
-- 此瀏覽器會保存手動選擇的城市、單位與收藏。清除網站資料會移除這些紀錄。裝置定位與預設台北的座標和預報都不會寫入儲存空間。
+- 此瀏覽器會保存手動選擇的城市、單位、收藏與背景動畫偏好。清除網站資料會移除這些紀錄。裝置定位與預設台北的座標和預報都不會寫入儲存空間。
 - 頁面載入後，可先顯示上次手動選擇城市的預報（最多保留 6 小時）。同地點更新失敗時會標示資料時間，恢復連線後自動更新。首次開啟網頁仍需連線。
 - 建議使用近期 Chrome、Edge、Firefox 或 Safari（含 iOS）。CI 的端對端測試使用 Chromium；其他瀏覽器與實體裝置仍需實測。
 - 公開網站使用非商業 API。商業部署前請確認 [Open-Meteo 使用條款](https://open-meteo.com/en/terms)，並在伺服器端處理 API 金鑰，勿把金鑰放在前端。

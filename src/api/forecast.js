@@ -36,6 +36,7 @@ const CURRENT_FIELDS = Object.freeze([
 ]);
 
 const HOURLY_FIELDS = Object.freeze([
+  "cloud_cover",
   "temperature_2m",
   "weather_code",
   "precipitation_probability",
@@ -182,6 +183,7 @@ function parseHourly(raw, currentTime, slots) {
   const weatherCode = column(raw.weather_code);
   const probability = column(raw.precipitation_probability);
   const isDay = column(raw.is_day);
+  const clouds = column(raw.cloud_cover);
   const currentHour = currentTime.slice(0, 13);
 
   const start = times.findIndex(
@@ -196,6 +198,7 @@ function parseHourly(raw, currentTime, slots) {
     if (time === null) continue;
     result.push({
       time,
+      cloudCover: optionalNumber(clouds[i]),
       temperature: optionalNumber(temperature[i]),
       weatherCode: optionalNumber(weatherCode[i]),
       precipitationProbability: optionalNumber(probability[i]),

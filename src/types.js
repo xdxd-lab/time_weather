@@ -46,6 +46,7 @@
 
 /**
  * @typedef {object} HourlySlot
+ * @property {number | null} cloudCover Total cloud cover, percent.
  * @property {string} time Local wall-clock time, "YYYY-MM-DDTHH:MM".
  * @property {number | null} temperature
  * @property {number | null} weatherCode

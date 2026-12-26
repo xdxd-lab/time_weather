@@ -4,6 +4,8 @@
  */
 
 import { App } from "./app.js";
+import { initSounds } from "./sounds.js";
+import { initSky } from "./sky.js";
 
 try {
   new App().start();
@@ -17,4 +19,13 @@ try {
     status.textContent = "頁面載入失敗，請重新整理後再試";
     status.dataset.tone = "error";
   }
+}
+
+// Failure of an optional panel must not disable the clock or forecast.
+for (const init of [initSky, initSounds]) {
+  Promise.resolve()
+    .then(() => init())
+    .catch((error) => {
+      console.error("[time-weather] Panel initialization failed", error);
+    });
 }

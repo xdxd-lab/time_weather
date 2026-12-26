@@ -1,0 +1,422 @@
+/* Sound controls */
+.sound-trigger,
+.sound-dialog button,
+.sky-filter,
+.sky-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--surface-border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.sound-trigger {
+  min-width: 44px;
+  padding: 0 14px;
+  color: var(--accent);
+}
+.sound-bars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 20px;
+}
+.sound-bars i {
+  height: 7px;
+  width: 2.5px;
+  border-radius: 4px;
+  background: currentColor;
+}
+.sound-bars i:nth-child(2) {
+  height: 13px;
+  animation-delay: -0.35s;
+}
+.sound-bars i:nth-child(3) {
+  height: 19px;
+  animation-delay: -0.16s;
+}
+.sound-bars i:nth-child(4) {
+  height: 11px;
+  animation-delay: -0.48s;
+}
+.sound-bars i:nth-child(5) {
+  height: 5px;
+  animation-delay: -0.2s;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sound-trigger[data-playing="true"] i {
+    animation-name: sound-wave;
+    animation-duration: 0.75s;
+    animation-direction: alternate;
+    animation-iteration-count: infinite;
+  }
+}
+@keyframes sound-wave {
+  to {
+    transform: scaleY(0.42);
+  }
+}
+.sound-dialog {
+  position: fixed;
+  margin: auto;
+  background: var(--surface);
+  color: var(--text);
+  width: min(23rem, calc(100% - 28px));
+  max-height: calc(100dvh - 28px);
+  padding: 20px;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 20px 80px #05191b57;
+  overscroll-behavior: contain;
+}
+.sound-dialog::backdrop {
+  background: #061a20a1;
+}
+.sound-line {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.sound-line input {
+  accent-color: var(--accent);
+  min-width: 0;
+  flex: 1;
+  min-height: 44px;
+}
+.sound-line span:last-child {
+  min-width: 3em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sound-dialog .sound-close {
+  width: 44px;
+  font-size: 1.45rem;
+  font-weight: 400;
+}
+.sound-choices {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0;
+}
+.sound-dialog .sound-track {
+  border-radius: var(--radius-sm);
+  justify-content: flex-start;
+  background: var(--tile);
+  padding: 10px 14px;
+}
+.sound-track::before {
+  content: "";
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  width: 13px;
+  height: 13px;
+}
+.sound-track[aria-pressed="true"]::before {
+  border-width: 4px;
+}
+.sound-dialog .sound-play {
+  width: 100%;
+  margin-top: 10px;
+}
+.sound-note {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+@media (max-width: 1100px) {
+  .sound-caption {
+    display: none;
+  }
+  .sound-trigger {
+    padding: 0;
+  }
+}
+/* Sky journal */
+#sky {
+  grid-column: 1/-1;
+  min-width: 0;
+  scroll-margin-top: 16px;
+}
+.sky-head,
+.sky-filters,
+.sky-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.sky-filters {
+  gap: 6px;
+  justify-content: flex-start;
+}
+.sky-filter {
+  padding: 0 16px;
+}
+.sky-lead,
+.sky-footer {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  margin: 10px 0 16px;
+  overflow-wrap: anywhere;
+}
+.sky-footer {
+  margin: 14px 0 0;
+  gap: 4px 12px;
+}
+.sky-stale {
+  color: var(--warning);
+}
+.sky-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: stretch;
+}
+.sky-feature {
+  position: relative;
+  isolation: isolate;
+  background: #112944;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  min-height: 325px;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  padding: clamp(16px, 2vw, 25px);
+  padding-top: 130px;
+  overflow-wrap: anywhere;
+}
+.sky-art,
+.sky-feature::before {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 75% center;
+}
+.sky-feature::before {
+  content: "";
+  z-index: -1;
+  background: linear-gradient(
+    180deg,
+    transparent 8%,
+    #0517264d 26%,
+    #051726e0 52%,
+    #031b25 100%
+  );
+}
+.sky-credit {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  padding: 4px 9px;
+  border-radius: 18px;
+  font-size: 0.73rem;
+  background: #051726b8;
+}
+.sky-kicker {
+  font-size: 0.84rem;
+  color: #ffdf94;
+  font-weight: 700;
+  margin: 0 0 5px;
+}
+.sky-feature h3 {
+  font-size: clamp(1.1rem, 2vw, 1.56rem);
+  font-weight: 720;
+  line-height: 1.35;
+  margin: 0;
+  text-wrap: balance;
+}
+.sky-desc {
+  font-size: 0.9rem;
+  color: #ebf6fb;
+  line-height: 1.65;
+  margin: 8px 0 0;
+}
+.sky-source {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.88rem;
+  font-weight: 650;
+  text-underline-offset: 4px;
+  color: var(--accent);
+}
+.sky-feature .sky-source {
+  color: #c3f7e8;
+  margin: 6px 0 -10px;
+  outline-color: white;
+}
+.sky-list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  max-height: 24rem;
+  overflow: auto;
+  overscroll-behavior-inline: contain;
+  padding: 4px;
+  margin: -4px;
+}
+.sky-row {
+  flex: none;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 4px;
+  min-height: 74px;
+  text-align: left;
+  padding: 13px 12px 13px 25px;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: var(--tile);
+  font-size: 0.96rem;
+}
+.sky-row::before {
+  content: "";
+  position: absolute;
+  top: 19px;
+  left: 10px;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+}
+.sky-row[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--tile-hover);
+}
+.sky-row[aria-pressed="true"]::before {
+  background: var(--accent);
+}
+.sky-meta {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  font-weight: 550;
+  color: var(--accent);
+}
+@media (hover: hover) {
+  .sound-trigger:hover,
+  .sound-dialog button:hover,
+  .sky-filter:hover,
+  .sky-row:hover {
+    background: var(--tile-hover);
+    border-color: var(--accent);
+  }
+}
+.sound-trigger[data-playing="true"],
+.sound-dialog .sound-play,
+.sound-dialog .sound-track[aria-pressed="true"],
+.sky-filter[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: var(--accent);
+}
+@media (max-width: 939px) {
+  .sky-content {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .sky-feature {
+    min-height: 290px;
+  }
+  .sky-filters {
+    gap: 5px;
+  }
+  .sky-filter {
+    padding: 0 12px;
+  }
+}
+@media (max-width: 520px) {
+  .sky-filters {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+    gap: 4px;
+  }
+  .sky-filter {
+    font-size: 0.81rem;
+    padding: 4px 2px;
+    border-radius: 12px;
+  }
+  .sky-list {
+    max-height: none;
+  }
+  .sky-feature {
+    padding-top: 110px;
+  }
+  .sky-feature::before {
+    background: linear-gradient(
+      180deg,
+      transparent 5%,
+      #051726dd 37%,
+      #031b25 100%
+    );
+  }
+}
+@media (max-width: 365px) {
+  .sky-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (forced-colors: active) {
+  .sky-filter[aria-pressed="true"],
+  .sky-row[aria-pressed="true"],
+  .sound-dialog [aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -4px;
+  }
+  .sky-art {
+    display: none;
+  }
+}
+
+.sky-feature {
+  scroll-margin-block: 16px;
+}
+.sky-feature:focus-visible {
+  outline-offset: -4px;
+  outline-color: #fff;
+}
+.sky-feature h3,
+.sky-row strong,
+.sky-meta,
+.sky-desc {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.sky-row {
+  width: 100%;
+  flex-shrink: 0;
+}
+@media (max-width: 939px) {
+  .sky-list {
+    max-height: none;
+    overflow: visible;
+  }
+  .sky-row {
+    line-height: 1.55;
+  }
+}
