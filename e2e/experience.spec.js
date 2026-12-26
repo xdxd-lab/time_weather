@@ -212,49 +212,32 @@ test("audio stays opt-in and keyboard accessible and handles a missing track", a
 test("defers journal artwork until near viewport and reloads it after rerender", async ({
   page,
 }) => {
-  const imageRequests = [];
-  await page.route("**/assets/icons/*.jpg", async (route) => {
-    imageRequests.push(new URL(route.request().url()).pathname);
-    await route.fulfill({
-      status: 200,
-      contentType: "image/jpeg",
-      body: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
-    });
-  });
-  await page.addInitScript(() => {
-    const NativeObserver = window.IntersectionObserver;
-    window.__observerInstances = [];
-    window.IntersectionObserver = class extends NativeObserver {
-      constructor(callback, options) {
-        super(callback, options);
-        window.__observerInstances.push({ observer: this, options });
-      }
-    };
-  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(now);
   await page.goto("./");
   const art = page.locator(".sky-art");
   await expect(art).toHaveAttribute("data-src", /observatory\.jpg$/);
   await expect(art).not.toHaveAttribute("src", /\.jpg$/);
-  expect(imageRequests).toEqual([]);
-  const options = await page.evaluate(
-    () => window.__observerInstances.at(-1).options,
-  );
-  expect(options.rootMargin).toBe("180px");
-  await page.evaluate(() => {
-    const { observer } = window.__observerInstances.at(-1);
-    const image = document.querySelector(".sky-art");
-    observer.takeRecords();
-    observer.rootMargin;
-    window.__observerInstances.at(-1).observer.disconnect();
-    image.src = image.dataset.src;
+  const imageRequests = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith(".jpg")) {
+      imageRequests.push(new URL(request.url()).pathname);
+    }
   });
-  await expect(art).toHaveAttribute("src", /observatory\.jpg$/);
-  await expect.poll(() => imageRequests.length).toBe(1);
+  expect(imageRequests).toEqual([]);
+  await art.scrollIntoViewIfNeeded();
+  await expect(art).toHaveJSProperty("naturalWidth", 1024);
+  expect(imageRequests).toHaveLength(1);
   await page.locator(".sky-filter").nth(2).click();
   await expect(art).toHaveAttribute("data-src", /aurora\.jpg$/);
+  await expect(art).not.toHaveAttribute("src", /aurora\.jpg$/);
+  await art.scrollIntoViewIfNeeded();
+  await expect(art).toHaveJSProperty("naturalWidth", 1536);
 });
 
 test("loads journal cover without IntersectionObserver", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(now);
   await page.addInitScript(() => {
     window.IntersectionObserver = undefined;
   });
