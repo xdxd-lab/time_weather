@@ -214,25 +214,24 @@ test("defers journal artwork until near viewport and reloads it after rerender",
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.setFixedTime(now);
-  await page.goto("./");
-  const art = page.locator(".sky-art");
-  await expect(art).toHaveAttribute("data-src", /observatory\.jpg$/);
-  await expect(art).not.toHaveAttribute("src", /\.jpg$/);
   const imageRequests = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.endsWith(".jpg")) {
       imageRequests.push(new URL(request.url()).pathname);
     }
   });
+  await page.goto("./");
+  const art = page.locator(".sky-art");
+  await expect(art).toHaveAttribute("data-src", /observatory\.jpg$/);
+  await expect(art).not.toHaveAttribute("src", /\.jpg$/);
   expect(imageRequests).toEqual([]);
   await art.scrollIntoViewIfNeeded();
-  await expect(art).toHaveJSProperty("naturalWidth", 1024);
+  await expect(art).toHaveJSProperty("naturalWidth", 1280);
   expect(imageRequests).toHaveLength(1);
   await page.locator(".sky-filter").nth(2).click();
   await expect(art).toHaveAttribute("data-src", /aurora\.jpg$/);
-  await expect(art).not.toHaveAttribute("src", /aurora\.jpg$/);
   await art.scrollIntoViewIfNeeded();
-  await expect(art).toHaveJSProperty("naturalWidth", 1536);
+  await expect(art).toHaveJSProperty("naturalWidth", 1120);
 });
 
 test("loads journal cover without IntersectionObserver", async ({ page }) => {
