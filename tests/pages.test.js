@@ -36,7 +36,13 @@ function load(url) {
     );
   }
   if (url === feeds.weather) {
-    return [{ time_tag: "2026-12-26T02:00:00", kp: 1, observed: "estimated" }];
+    return [
+      {
+        time_tag: new Date().toISOString().slice(0, 19),
+        kp: 1,
+        observed: "estimated",
+      },
+    ];
   }
   return {
     results: [
@@ -152,6 +158,19 @@ it("leaves no deployable directory after incomplete feeds or linked input", asyn
     );
     await assert.rejects(readdir(site), { code: "ENOENT" });
   }
+  await assert.rejects(
+    buildPages(site, {
+      load: (url) =>
+        url === feeds.weather
+          ? [{ time_tag: "2001-01-01T00:00:00", kp: 1, observed: "observed" }]
+          : load(url),
+      airRequest: () => {
+        throw new Error("offline");
+      },
+    }),
+    /Missing sources: weather/,
+  );
+  await assert.rejects(readdir(site), { code: "ENOENT" });
   const source = join(parent, "src");
   await mkdir(source);
   await writeFile(join(parent, "other"), "private");
@@ -201,7 +220,10 @@ it("keeps the Pages recipe usable after copying it to workflows", async () => {
     assert.match(job, /commits\/main.*GITHUB_SHA/);
   }
   assert.match(build, /npm run check:freshness < _site\/freshness.json/);
-  assert.match(build, /if npm run check:air < _site\/air-freshness.json; then/);
+  assert.match(
+    build,
+    /if npm run check:air -- --snapshot _site\/air-snapshot.json < _site\/air-freshness.json; then/,
+  );
   assert.match(
     deploy,
     /air-monitor:\s+needs: build\s+if: needs.build.outputs.air_ok != 'true'/,

@@ -168,20 +168,6 @@ export async function buildPages(
       strict: true,
       async load(url) {
         const body = await load(url);
-        // A quiet geomagnetic forecast is valid. A malformed feed is not.
-        if (
-          url === feeds.weather &&
-          !body.some(
-            (row) =>
-              Number.isFinite(Date.parse(row.time_tag + "Z")) &&
-              Number.isFinite(row.kp) &&
-              row.kp >= 0 &&
-              row.kp <= 9 &&
-              ["predicted", "observed", "estimated"].includes(row.observed),
-          )
-        ) {
-          throw new Error("Invalid forecast");
-        }
         if (
           (url === feeds.recent || url === feeds.launches) &&
           !parseLaunches(body).length

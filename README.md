@@ -47,6 +47,7 @@ npm run dev
 | `npm run refresh:sky` | 重新擷取公開來源，產生 `src/sky-data.js`。發布前須核對資料，不會自動部署 |
 | `npm run refresh:sky:strict` | 發布前選用。四個端點均成功才替換奇聞快照 |
 | `npm run check:air < _site/air-freshness.json` | 檢查選用 Pages 產物的空品時效。17 城當期任一指標缺值、使用備援、時間異常或超過 3 小時即失敗 |
+| `npm run check:air -- --snapshot _site/air-snapshot.json < _site/air-freshness.json` | 同時核對空品標記、快照批次、內容摘要與 48 小時完整性。詳見[發布監控](docs/sky-pages.md#空品刷新與備援) |
 | `npm run check:sky` | 離線檢查快照完整性與擷取時間，超過 12 小時或晚於現在即失敗 |
 | `npm run check` | 一次跑完 lint、格式、型別和單元測試 |
 | `npm run test:coverage` | 執行單元測試並檢查覆蓋率 |

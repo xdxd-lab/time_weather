@@ -71,6 +71,10 @@ function fixture(url) {
 }
 
 it("rejects any missing endpoint before saving, while manual refresh still accepts partial data", async (ctx) => {
+  ctx.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-25T04:00Z"),
+  });
   ctx.mock.method(console, "warn", () => {});
   ctx.mock.method(console, "info", () => {});
   const saved = [];
@@ -101,4 +105,35 @@ it("rejects any missing endpoint before saving, while manual refresh still accep
     saved.map((data) => data.incomplete),
     [["nasa"], []],
   );
+});
+
+it("requires a current NOAA interval even when quiet and rejects a gap between valid rows", async (ctx) => {
+  const start = Date.parse("2026-12-25T03:00Z");
+  const end = start + 3 * 3600000;
+  const quiet = fixture(feeds.weather)[0];
+  assert.deepEqual(parseKp([quiet], start), []);
+  assert.deepEqual(parseKp([quiet], end - 1), []);
+  assert.throws(() => parseKp([quiet], start - 1), /NOAA/);
+  const gap = [
+    { ...quiet, kp: 6 },
+    { ...quiet, time_tag: "2026-12-25T06:00:00", observed: "unknown" },
+    { ...quiet, time_tag: "2026-12-25T09:00:00", observed: "predicted" },
+  ];
+  assert.throws(() => parseKp(gap, end), /NOAA/);
+  ctx.mock.timers.enable({ apis: ["Date"], now: end });
+  ctx.mock.method(console, "warn", () => {});
+  ctx.mock.method(console, "info", () => {});
+  const saved = [];
+  const options = {
+    load: (url) => (url === feeds.weather ? gap : fixture(url)),
+    save: (data) => saved.push(data),
+  };
+  await assert.rejects(
+    refresh({ ...options, strict: true }),
+    /Missing sources: weather/,
+  );
+  assert.equal(saved.length, 0);
+  await refresh(options);
+  assert.deepEqual(saved[0].incomplete, ["weather"]);
+  assert.ok(!saved[0].events.some((event) => event.source === "NOAA SWPC"));
 });

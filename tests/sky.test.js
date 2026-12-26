@@ -96,6 +96,7 @@ const launch = {
 };
 const weather = [
   { kp: 5, time_tag: "2026-12-26T00:00:00", observed: "observed" },
+  { kp: 1, time_tag: "2026-12-26T03:00:00", observed: "estimated" },
 ];
 describe("snapshot ingestion", () => {
   it("parses release times and checks providers", () => {

@@ -71,25 +71,26 @@ export function parseNasa(xml) {
   });
 }
 
-export function parseKp(rows) {
-  if (
-    !Array.isArray(rows) ||
-    !rows.some((r) => r.time_tag && Number.isFinite(r.kp))
-  ) {
-    throw new Error("Invalid NOAA response");
-  }
-  return rows.flatMap((r) => {
-    const time = Date.parse(r.time_tag + "Z");
+export function parseKp(rows, now) {
+  if (!Array.isArray(rows)) throw new Error("Invalid NOAA response");
+  // A quiet interval still proves coverage. A successful download of old
+  // intervals must not turn a gap at the snapshot time into an all-clear.
+  let covered = false;
+  const events = rows.flatMap((r) => {
+    const time = Date.parse(r?.time_tag + "Z");
     if (
       !Number.isFinite(time) ||
       !Number.isFinite(r.kp) ||
       r.kp < 0 ||
-      (r.kp < 5 && !/^G[1-5]$/u.test(r.noaa_scale)) ||
       r.kp > 9 ||
       !["predicted", "observed", "estimated"].includes(r.observed)
     ) {
       return [];
     }
+    if (now === undefined || (time <= now && now < time + 3 * hour)) {
+      covered = true;
+    }
+    if (r.kp < 5 && !/^G[1-5]$/u.test(r.noaa_scale)) return [];
     return [
       {
         category: "weather",
@@ -103,6 +104,8 @@ export function parseKp(rows) {
       },
     ];
   });
+  if (!covered) throw new Error("No valid NOAA interval at snapshot time");
+  return events;
 }
 
 export function parseLaunches(feed) {
@@ -167,7 +170,7 @@ export function snapshot(results, now) {
   const incomplete = [];
   for (const [key, parse] of Object.entries(parsers)) {
     try {
-      const parsed = parse(results[key]);
+      const parsed = parse(results[key], now);
       if (key === "nasa" && !parsed.length) throw new Error("No valid news");
       lines.push(...parsed);
     } catch {

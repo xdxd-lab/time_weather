@@ -40,12 +40,12 @@ jobs:
         id: marker
         run: |
           npm run check:freshness < _site/freshness.json
-          if npm run check:air < _site/air-freshness.json; then
+          if npm run check:air -- --snapshot _site/air-snapshot.json < _site/air-freshness.json; then
             echo "air_ok=true" >> "$GITHUB_OUTPUT"
           else
             echo "air_ok=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Air quality refresh failed. Check air-freshness.json separately."
-            echo "Air quality fallback active. Sky deployment can proceed." >> "$GITHUB_STEP_SUMMARY"
+            echo "Air quality is degraded or inconsistent. Sky deployment can proceed." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "updated=$(jq -er '.updated' _site/freshness.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
@@ -96,5 +96,5 @@ jobs:
     steps:
       - name: Alert on degraded air quality data
         run: |
-          echo "::error::Air data is missing, stale or using a fallback. Inspect air-freshness.json."
+          echo "::error::Air data is missing, partial, stale, inconsistent or using a fallback. Inspect air-freshness.json."
           exit 1

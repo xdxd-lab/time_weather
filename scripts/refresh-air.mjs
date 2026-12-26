@@ -1,11 +1,11 @@
 import { rename, rm, writeFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { airHour as hour, airMaxAge } from "../src/air.js";
 import { airCities } from "../src/air-cities.js";
 
 const target = fileURLToPath(new URL("../src/air-data.js", import.meta.url));
 const endpoint = "https://air-quality-api.open-meteo.com/v1/air-quality";
-const hour = 3600000;
 
 export function airUrl() {
   const url = new URL(endpoint);
@@ -55,15 +55,37 @@ export function parseAir(rows, updated) {
     validateSeries(aqi, pm25, city.id);
     cities[city.id] = { aqi, pm25 };
   }
-  const slot = Math.floor((updated - start) / hour);
-  if (
-    Object.values(cities).every(
-      ({ aqi, pm25 }) => aqi[slot] === null && pm25[slot] === null,
-    )
-  ) {
+  const snapshot = { updated, start, cities };
+  if (!currentAirCount(snapshot, updated)) {
     throw new Error("No current air readings");
   }
-  return { updated, start, cities };
+  return snapshot;
+}
+
+// Only validated snapshots enter here. Match the card's UTC slot and expiry.
+export function currentAirCount(data, now) {
+  const slot = Math.floor((now - data.start) / hour);
+  if (now - data.updated >= airMaxAge || slot < 0 || slot >= 48) return 0;
+  let count = 0;
+  for (const { aqi, pm25 } of Object.values(data.cities)) {
+    if (aqi[slot] !== null) count++;
+    if (pm25[slot] !== null) count++;
+  }
+  return count;
+}
+
+// Both validators construct the same ordered fields and city IDs.
+export function airDigest(data) {
+  return createHash("sha256").update(JSON.stringify(data)).digest("hex");
+}
+
+export function airCoverage(data) {
+  const cities = Object.values(data.cities);
+  return Array.from({ length: 48 }, (_, i) =>
+    cities.every(({ aqi, pm25 }) => aqi[i] !== null && pm25[i] !== null)
+      ? "1"
+      : "0",
+  ).join("");
 }
 
 function validateSeries(aqi, pm25, id) {

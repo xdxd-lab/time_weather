@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { it } from "node:test";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { stageAir } from "../scripts/pages-air.mjs";
@@ -52,6 +55,8 @@ function providerRows() {
   }));
 }
 
+const digest = (data) =>
+  createHash("sha256").update(JSON.stringify(data)).digest("hex");
 const complete = "1".repeat(48);
 const provider =
   (rows, padding = 0) =>
@@ -65,7 +70,12 @@ const provider =
 it("publishes validated provider readings and an independent marker", async (ctx) => {
   const { data, marker } = await run(ctx, provider(providerRows()));
   assert.deepEqual(data, { ...snapshot, updated: now });
-  assert.deepEqual(marker, { source: "fresh", updated: now, complete });
+  assert.deepEqual(marker, {
+    source: "fresh",
+    updated: now,
+    complete,
+    sha256: digest(data),
+  });
 });
 
 it("falls back when all current readings are missing or the provider stream overflows", async (ctx) => {
@@ -211,10 +221,157 @@ it("monitors published air independently of the build without deployment access"
   assert.match(recipe, /--max-filesize 1024/);
   assert.match(
     recipe,
+    /--max-filesize 65536[^]*air-snapshot\.json -o "\$RUNNER_TEMP\/air-snapshot\.json"/,
+  );
+  assert.match(recipe, /--air --snapshot "\$RUNNER_TEMP\/air-snapshot\.json"/);
+  assert.match(
+    recipe,
+    /if: \$\{\{ !cancelled\(\) \}\}[^]*time_weather\/freshness\.json \| node scripts\/check-freshness\.mjs/,
+  );
+  assert.equal(recipe.match(/--location --max-redirs 0/g)?.length, 3);
+  assert.match(
+    recipe,
     /air-freshness\.json \| node scripts\/check-freshness\.mjs --air/,
   );
   assert.doesNotMatch(
     recipe,
     /needs:|: write|deploy-pages|pull_request|air-data\.js/,
   );
+});
+
+it("avoids a newer fallback with no usable readings at the current UTC hour", async (ctx) => {
+  ctx.mock.method(console, "warn", () => {});
+  const empty = JSON.parse(JSON.stringify(snapshot));
+  empty.updated = now - 1000;
+  for (const { aqi, pm25 } of Object.values(empty.cities)) {
+    aqi[9] = pm25[9] = null;
+  }
+  const previous = {
+    ...snapshot,
+    start: start - 24 * hour,
+    updated: now - 23 * hour,
+  };
+  const result = await run(ctx, failedWith(previous), empty);
+  assert.deepEqual(result.data, previous);
+  assert.deepEqual(result.marker, {
+    source: "previous",
+    updated: previous.updated,
+  });
+  await assert.rejects(
+    checkFreshness([JSON.stringify(result.marker)], now, "air"),
+  );
+  assert.equal((await run(ctx, failedWith(empty))).marker.source, "local");
+  // At exactly 24h the otherwise complete older copy cannot help the UI.
+  previous.updated = now - 24 * hour;
+  assert.deepEqual((await run(ctx, failedWith(previous), empty)).data, empty);
+  // Prefer a full slot to one zero, but one zero beats an empty slot.
+  empty.cities[airCities[0].id].aqi[9] = 0;
+  assert.deepEqual(
+    (await run(ctx, failedWith(snapshot), empty)).data,
+    snapshot,
+  );
+  const newer = JSON.parse(JSON.stringify(empty));
+  newer.updated = now;
+  newer.cities[airCities[0].id].aqi[9] = null;
+  assert.deepEqual((await run(ctx, failedWith(newer), empty)).data, empty);
+});
+
+it("rejects mixed releases and inconsistent 48-hour coverage even with a healthy current marker", async (ctx) => {
+  const { data, marker } = await run(ctx, provider(providerRows()));
+  const check = (value) =>
+    checkFreshness([JSON.stringify(marker)], now, "air", () => [
+      Buffer.from(JSON.stringify(value)),
+    ]);
+  assert.equal(await check(data), new Date(now).toISOString());
+  await assert.rejects(check({ ...data, updated: now - 1 }), /disagree/);
+  await assert.rejects(check({ ...data, cities: {} }));
+  await assert.rejects(check(null));
+  const city = data.cities[airCities.at(-1).id];
+  city.pm25[47] = 3;
+  await assert.rejects(check(data), /disagree/);
+  await assert.rejects(
+    checkFreshness(
+      [JSON.stringify({ ...marker, sha256: undefined })],
+      now,
+      "air",
+      () => [],
+    ),
+    /digest/,
+  );
+  await assert.rejects(
+    checkFreshness([JSON.stringify({ ...marker, sha256: "bad" })], now, "air"),
+    /digest/,
+  );
+  city.pm25[47] = null;
+  // A matching digest alone cannot excuse incorrect hourly metadata.
+  await assert.rejects(
+    checkFreshness(
+      [JSON.stringify({ ...marker, sha256: digest(data) })],
+      now,
+      "air",
+      () => [Buffer.from(JSON.stringify(data))],
+    ),
+    /disagree/,
+  );
+  city.pm25[47] = 0;
+  city.aqi[9] = null;
+  await assert.rejects(check(data), /disagree/);
+  await assert.rejects(
+    checkFreshness([JSON.stringify(marker)], now, "air", () => [
+      Buffer.alloc(65537),
+    ]),
+    /Oversized/,
+  );
+  await assert.rejects(
+    checkFreshness(["台".repeat(342)], now, "air"),
+    /Oversized/,
+  );
+});
+
+it("runs the paired air CLI offline and fails closed on missing or mismatched files", async (ctx) => {
+  const dir = await mkdtemp(join(tmpdir(), "tw-marker-"));
+  ctx.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "air-snapshot.json");
+  const script = fileURLToPath(
+    new URL("../scripts/check-freshness.mjs", import.meta.url),
+  );
+  const updated = Date.now();
+  const start = Math.floor(updated / 86400000) * 86400000;
+  const data = { updated, start, cities: snapshot.cities };
+  const input = JSON.stringify({
+    updated,
+    complete,
+    source: "fresh",
+    sha256: digest(data),
+  });
+  const run = (...args) =>
+    spawnSync(process.execPath, [script, "--air", ...args], {
+      input,
+      encoding: "utf8",
+    });
+  for (const [change, message] of [
+    [{ source: "partial" }, /Partial air readings/],
+    [{ source: "previous" }, /fallback active/],
+    [{ updated: updated - 4 * hour }, /older than three hours/],
+  ]) {
+    const alert = spawnSync(process.execPath, [script, "--air"], {
+      input: JSON.stringify({ ...JSON.parse(input), ...change }),
+      encoding: "utf8",
+    });
+    assert.equal(alert.status, 1);
+    assert.match(alert.stderr, message);
+  }
+  assert.equal(run().status, 0);
+  assert.equal(run("--snapshot").status, 1);
+  assert.equal(run("--snapshot", file).status, 1);
+  await writeFile(file, JSON.stringify(data));
+  const ok = run("--snapshot", file);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.ok(ok.stdout.includes(new Date(updated).toISOString()));
+  await writeFile(file, JSON.stringify({ ...data, updated: updated - 1 }));
+  assert.equal(run("--snapshot", file).status, 1);
+  await writeFile(file, "::warning::untrusted");
+  const invalid = run("--snapshot", file);
+  assert.equal(invalid.status, 1);
+  assert.doesNotMatch(invalid.stderr, /untrusted/);
 });
