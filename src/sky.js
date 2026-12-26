@@ -161,6 +161,23 @@ export async function initSky(load = loadSnapshot) {
     return;
   }
   let category = "all";
+  /** @type {IntersectionObserver | null} */
+  let observer = null;
+  if (typeof IntersectionObserver === "function") {
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const image = /** @type {HTMLImageElement} */ (entry.target);
+            if (!image.isConnected) continue;
+            if (image.dataset.src) image.src = image.dataset.src;
+            observer?.unobserve(image);
+          }
+        }
+      },
+      { rootMargin: "180px" },
+    );
+  }
   let selected = "";
   let lastRender = "";
   let lastCategory = "";
@@ -226,7 +243,7 @@ export async function initSky(load = loadSnapshot) {
     hero.setAttribute("aria-labelledby", "sky-headline");
     const art = el("img", "sky-art");
     art.alt = "";
-    art.loading = "lazy";
+    art.loading = "eager";
     const theme = featured?.category ?? category;
     const cover =
       theme === "space"
@@ -234,7 +251,7 @@ export async function initSky(load = loadSnapshot) {
         : theme === "weather"
           ? "aurora"
           : "observatory";
-    art.src = `assets/icons/${cover}.jpg`;
+    art.dataset.src = `assets/icons/${cover}.jpg`;
     hero.append(art, el("small", "sky-credit", t("sky.art")));
     const list = el("div", "sky-list");
     list.setAttribute("role", "group");
@@ -290,7 +307,10 @@ export async function initSky(load = loadSnapshot) {
         ? (content.lastElementChild?.scrollTop ?? 0)
         : 0;
     lastCategory = category;
+    observer?.disconnect();
     content.replaceChildren(hero, list);
+    if (observer) observer.observe(art);
+    else art.src = art.dataset.src;
     list.scrollTop = scroll;
     if (key) {
       for (const node of content.querySelectorAll("[data-key]")) {

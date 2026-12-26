@@ -208,3 +208,59 @@ test("audio stays opt-in and keyboard accessible and handles a missing track", a
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute("data-playing", "false");
 });
+
+test("defers journal artwork until near viewport and reloads it after rerender", async ({
+  page,
+}) => {
+  const imageRequests = [];
+  await page.route("**/assets/icons/*.jpg", async (route) => {
+    imageRequests.push(new URL(route.request().url()).pathname);
+    await route.fulfill({
+      status: 200,
+      contentType: "image/jpeg",
+      body: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+    });
+  });
+  await page.addInitScript(() => {
+    const NativeObserver = window.IntersectionObserver;
+    window.__observerInstances = [];
+    window.IntersectionObserver = class extends NativeObserver {
+      constructor(callback, options) {
+        super(callback, options);
+        window.__observerInstances.push({ observer: this, options });
+      }
+    };
+  });
+  await page.goto("./");
+  const art = page.locator(".sky-art");
+  await expect(art).toHaveAttribute("data-src", /observatory\.jpg$/);
+  await expect(art).not.toHaveAttribute("src", /\.jpg$/);
+  expect(imageRequests).toEqual([]);
+  const options = await page.evaluate(
+    () => window.__observerInstances.at(-1).options,
+  );
+  expect(options.rootMargin).toBe("180px");
+  await page.evaluate(() => {
+    const { observer } = window.__observerInstances.at(-1);
+    const image = document.querySelector(".sky-art");
+    observer.takeRecords();
+    observer.rootMargin;
+    window.__observerInstances.at(-1).observer.disconnect();
+    image.src = image.dataset.src;
+  });
+  await expect(art).toHaveAttribute("src", /observatory\.jpg$/);
+  await expect.poll(() => imageRequests.length).toBe(1);
+  await page.locator(".sky-filter").nth(2).click();
+  await expect(art).toHaveAttribute("data-src", /aurora\.jpg$/);
+});
+
+test("loads journal cover without IntersectionObserver", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.IntersectionObserver = undefined;
+  });
+  await page.goto("./");
+  await expect(page.locator(".sky-art")).toHaveAttribute(
+    "src",
+    /observatory\.jpg$/,
+  );
+});
