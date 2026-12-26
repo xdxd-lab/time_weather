@@ -131,7 +131,7 @@ const MESSAGES = Object.freeze({
   "hourly.now": "現在",
   "hourly.midnight": "明天0時",
   "hourly.hint": "可左右滑動，或使用左右方向鍵選取時段，Home、End 跳到頭尾",
-  "hourly.selection": "{day}{time}　{temperature}　降雨 {rain}",
+  "hourly.rain": "降雨 {rain}",
   "hourly.value": "{day}{time}，{condition}，{temperature}，降雨機率 {rain}",
   "hourly.unknown": "資料不足",
   "motion.on": "暫停背景動畫",

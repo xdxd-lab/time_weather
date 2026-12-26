@@ -54,6 +54,7 @@ const files = [
     "sky",
     "sounds",
     "storage",
+    "trend",
     "ui/dom",
     "ui/icons",
     "ui/interaction",

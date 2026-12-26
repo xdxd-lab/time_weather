@@ -76,6 +76,7 @@ it("stages only public files, keeps external text inert and refuses to reuse out
     "assets/icons/aurora.jpg",
     "assets/css/sky.css",
     "src/main.js",
+    "src/trend.js",
     "src/air.js",
     "src/air-cities.js",
     "src/air-data.js",

@@ -3,6 +3,7 @@ import {
   formatPercent,
   formatTemperature,
 } from "../format.js";
+import { trendHeight } from "../trend.js";
 import { t } from "../i18n.js";
 import { describeWeather } from "../weather-codes.js";
 import { requireElement, setText } from "./dom.js";
@@ -72,13 +73,17 @@ function targetIndex(event, index, last) {
 export class HourPicker {
   plot = requireElement("trend-plot", HTMLElement);
   guide = requireElement("trend-guide", HTMLElement);
-  reading = requireElement("trend-reading", HTMLElement);
+  time = requireElement("trend-time", HTMLElement);
+  temperature = requireElement("trend-temp", HTMLElement);
+  rain = requireElement("trend-rain", HTMLElement);
   /** @type {import("../types.js").HourlySlot[]} */
   slots = [];
-  /** @type {(string | null)[]} */
+  /** @type {(number | null)[]} */
   positions = [];
   index = 0;
   placeId = "";
+  /** @type {import("../types.js").UnitSystem} */
+  units = "metric";
 
   /** @param {HTMLOListElement} list */
   constructor(list) {
@@ -115,8 +120,9 @@ export class HourPicker {
     });
   }
 
-  /** @param {HourPicker["slots"]} slots @param {string} placeId @param {HourPicker["positions"]} positions */
-  render(slots, placeId, positions) {
+  /** @param {HourPicker["slots"]} slots @param {string} placeId @param {HourPicker["positions"]} positions @param {import("../types.js").UnitSystem} [units] */
+  render(slots, placeId, positions, units = "metric") {
+    this.units = units;
     const previous =
       placeId === this.placeId && this.index > 0
         ? this.slots[this.index].time.slice(0, 13)
@@ -148,7 +154,9 @@ export class HourPicker {
       this.plot.removeAttribute("aria-valuetext");
       this.plot.setAttribute("aria-valuenow", "0");
       this.guide.hidden = true;
-      setText(this.reading, "");
+      setText(this.time, "");
+      setText(this.temperature, "");
+      setText(this.rain, "");
     }
   }
 
@@ -176,16 +184,27 @@ export class HourPicker {
           : describeWeather(slot.weatherCode).label,
     };
     this.plot.setAttribute("aria-valuenow", String(index));
-    this.plot.setAttribute("aria-valuetext", t("hourly.value", values));
-    setText(this.reading, t("hourly.selection", values));
+    this.plot.setAttribute(
+      "aria-valuetext",
+      t("hourly.value", {
+        ...values,
+        temperature: formatTemperature(slot.temperature, {
+          units: this.units,
+          withUnit: true,
+        }),
+      }),
+    );
+    setText(this.time, day + values.time);
+    setText(this.temperature, values.temperature);
+    setText(this.rain, t("hourly.rain", values));
     const y = this.positions[index];
-    this.guide.hidden = !y;
-    if (y) {
+    this.guide.hidden = typeof y !== "number";
+    if (typeof y === "number") {
       this.guide.style.setProperty(
         "--x",
         `${(index / (this.slots.length - 1)) * 100}%`,
       );
-      this.guide.style.setProperty("--y", `${(Number(y) / 44) * 100}%`);
+      this.guide.style.setProperty("--y", `${(y / trendHeight) * 100}%`);
     }
     if (reveal) {
       // Keep the page still, even when dragging below the visible strip.
