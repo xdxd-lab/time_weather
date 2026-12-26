@@ -65,6 +65,7 @@ const MESSAGES = Object.freeze({
   "sky.window": "發射窗口內",
   "sky.tentative": "時間待確認",
   "sky.hold": "倒數暫停",
+  "sky.lastHold": "上次倒數暫停，目前狀態待查證",
   "sky.confirmed": "發射成功",
   "sky.partial": "部分失敗",
   "sky.failure": "發射失敗",

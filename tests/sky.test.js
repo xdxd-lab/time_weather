@@ -61,6 +61,21 @@ describe("48-hour journal", () => {
     assert.equal(until(3599999), "約 1 小時 0 分後");
     assert.equal(until(1), "約 1 分後");
   });
+  it("keeps a stale hold historical until the launch window closes", () => {
+    const hold = { ...sample, kind: "hold" };
+    const updated = now - 3 * 3600000;
+    assert.equal(storyStatus(hold, now, updated), "倒數暫停");
+    assert.equal(
+      storyStatus(hold, now + 1, updated),
+      "上次倒數暫停，目前狀態待查證",
+    );
+    assert.equal(
+      storyStatus(hold, hold.end, updated),
+      "上次倒數暫停，目前狀態待查證",
+    );
+    assert.equal(storyStatus(hold, hold.end + 1, updated), "待確認結果");
+    assert.equal(storyStatus(hold, now, now + 1), "發射時間待查證");
+  });
   it("rejects invalid, foreign and disguised links", () => {
     for (const url of [
       "javascript:foo",

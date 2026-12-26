@@ -36,7 +36,10 @@ export function storyStatus(story, now, updated = now) {
     kind === "verify"
   ) {
     if (now > story.end) return t("sky.pending");
-    if (updated > now || now - updated > 3 * 3600000) return t("sky.verify");
+    if (updated > now) return t("sky.verify");
+    if (now - updated > 3 * 3600000) {
+      return t(kind === "hold" ? "sky.lastHold" : "sky.verify");
+    }
     if (now >= story.time && kind === "scheduled") return t("sky.window");
   }
   return t(`sky.${kind}`);

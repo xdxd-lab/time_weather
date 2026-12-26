@@ -301,3 +301,39 @@ test("distinguishes publication gaps, uncertain launch windows and verified coun
     320,
   );
 });
+
+test("marks an old hold as historical on the card and timeline without a countdown", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 850 });
+  await page.route("**/src/sky-data.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body:
+        "export default " +
+        JSON.stringify({
+          updated: now - 10800001,
+          events: [
+            {
+              ...scheduled,
+              title: "Test flight",
+              kind: "hold",
+              revised: now - 14400000,
+            },
+          ],
+        }),
+    }),
+  );
+  await page.goto("./");
+  const expected = "上次倒數暫停，目前狀態待查證";
+  await expect(page.locator(".sky-kicker")).toHaveText(expected);
+  await expect(page.locator(".sky-meta")).toContainText(expected);
+  await page.locator("#sky").scrollIntoViewIfNeeded();
+  await page.locator(".sky-art").evaluate((img) => img.decode());
+  await page
+    .locator("#sky")
+    .screenshot({ path: testInfo.outputPath("sky-last-hold.png") });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+});
