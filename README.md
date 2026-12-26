@@ -43,6 +43,8 @@ npm run dev
 | --- | --- |
 | `npm run dev:live` | 本機預覽時由伺服器讀取公開奇聞來源，只在記憶體快取。預設 `npm run dev` 使用專案內的奇聞快照 |
 | `npm run refresh:sky` | 重新擷取公開來源，產生 `src/sky-data.js`。發布前須核對資料，不會自動部署 |
+| `npm run refresh:sky:strict` | 發布前選用。四個端點均成功才替換奇聞快照 |
+| `npm run check:sky` | 離線檢查快照完整性與擷取時間，超過 12 小時或晚於現在即失敗 |
 | `npm run check` | 一次跑完 lint、格式、型別和單元測試 |
 | `npm run test:coverage` | 執行單元測試並檢查覆蓋率 |
 | `npm run test:e2e` | 以 Playwright 驗證真實瀏覽器操作；初次執行前先用 `npx playwright install chromium` 安裝瀏覽器 |

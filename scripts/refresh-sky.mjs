@@ -239,23 +239,73 @@ export async function publish(data) {
   await writeFile(temp, code, { flag: "wx" });
   await rename(temp, target);
 }
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+// Check the retrieval time, not the dates of future launches or annual events.
+export function checkSnapshot(data, now = Date.now()) {
+  if (
+    !Number.isSafeInteger(data?.updated) ||
+    data.updated <= 0 ||
+    !Array.isArray(data.incomplete) ||
+    !Array.isArray(data.events)
+  ) {
+    throw new Error("Invalid sky snapshot");
+  }
+  if (data.incomplete.length) {
+    throw new Error("Missing sources: " + data.incomplete.join(", "));
+  }
+  if (data.updated > now) {
+    throw new Error("Sky snapshot timestamp is in the future");
+  }
+  if (now - data.updated > 12 * hour) {
+    throw new Error("Sky snapshot is older than 12 hours");
+  }
+}
+
+export async function refresh({
+  strict = false,
+  load = download,
+  save = publish,
+} = {}) {
   const results = {};
   // Space launch requests are sequential to respect feed limits.
   for (const [key, url] of Object.entries(feeds)) {
     try {
-      results[key] = await download(url);
+      results[key] = await load(url);
     } catch (error) {
       console.warn("Sky feed unavailable", key, error.message);
     }
   }
   const data = snapshot(results, Date.now());
+  if (strict) checkSnapshot(data);
   if (data.incomplete.length) {
     console.warn("Missing sources:", data.incomplete.join(", "));
   }
-  await publish(data);
+  await save(data);
   console.info("Sky snapshot:", data.events.length, "events");
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  const args = process.argv.slice(2);
+  try {
+    if (
+      args.length > 1 ||
+      (args.length && !["--check", "--strict"].includes(args[0]))
+    ) {
+      throw new Error(
+        "Usage: node scripts/refresh-sky.mjs [--check | --strict]",
+      );
+    }
+    if (args[0] === "--check") {
+      const { default: data } = await import("../src/sky-data.js");
+      checkSnapshot(data);
+      console.info("Sky snapshot OK:", new Date(data.updated).toISOString());
+    } else {
+      await refresh({ strict: args[0] === "--strict" });
+    }
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

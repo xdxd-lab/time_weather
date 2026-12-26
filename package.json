@@ -28,6 +28,8 @@
     "dev": "node scripts/serve.mjs",
     "dev:live": "node scripts/serve.mjs --live-sky",
     "refresh:sky": "node scripts/refresh-sky.mjs",
+    "refresh:sky:strict": "node scripts/refresh-sky.mjs --strict",
+    "check:sky": "node scripts/refresh-sky.mjs --check",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
