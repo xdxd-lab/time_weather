@@ -14,6 +14,7 @@ const day = 86400000;
 const sample = {
   category: "space",
   kind: "scheduled",
+  countdown: true,
   time: now + 1000,
   end: now + 5000,
   title: "Spaceflight",
@@ -47,7 +48,7 @@ describe("48-hour journal", () => {
     assert.equal(storyStatus(sample, now + 5001), "待確認結果");
     assert.equal(
       storyStatus({ ...sample, kind: "hold" }, now + 6000),
-      "暫緩發射",
+      "待確認結果",
     );
     assert.equal(
       storyStatus({ ...sample, kind: "tentative" }, now + 1000),
@@ -87,6 +88,8 @@ const nasa =
   "<item><title>APOD: Sky &amp; Light</title><link>https://science.nasa.gov/demo/</link><pubDate>Sat, 26 Dec 2026 02:00:00 GMT</pubDate></item>";
 const launch = {
   net: "2026-12-26T02:00Z",
+  last_updated: "2026-12-26T00:00Z",
+  net_precision: { name: "Minute" },
   window_start: "2026-12-26T01:00Z",
   window_end: "2026-12-26T04:00Z",
   status: { abbrev: "Go" },
@@ -123,7 +126,15 @@ describe("snapshot ingestion", () => {
     assert.deepEqual(parseKp([{ ...weather[0], kp: 4 }]), []);
   });
   it("deduplicates the same launch and prefers confirmed results", () => {
-    const recent = { results: [{ ...launch, status: { abbrev: "Success" } }] };
+    const recent = {
+      results: [
+        {
+          ...launch,
+          last_updated: "2026-12-26T02:30Z",
+          status: { abbrev: "Success" },
+        },
+      ],
+    };
     const launches = {
       results: [
         launch,
@@ -426,6 +437,7 @@ describe("dated events and snapshot freshness", () => {
     }
     const postponed = {
       ...launch,
+      last_updated: "2026-12-26T02:30Z",
       window_start: "2026-12-26T10:00Z",
       window_end: "2026-12-26T11:00Z",
     };
@@ -437,5 +449,134 @@ describe("dated events and snapshot freshness", () => {
       result.events.find((row) => row.category === "space").time,
       Date.parse(postponed.window_start),
     );
+  });
+});
+
+describe("source dates and revisions", () => {
+  const mission = {
+    ...launch,
+    id: "94a33127-a886-4b0d-b9a3-1615785564b6",
+    window_start: "2026-12-26T05:00Z",
+    window_end: "2026-12-26T06:00Z",
+    last_updated: "2026-12-12T00:00Z",
+  };
+  const revision = {
+    ...mission,
+    slug: "renamed",
+    last_updated: "2026-12-26T02:59Z",
+  };
+  const outcome = (recent, upcoming) => {
+    const data = snapshot(
+      { recent: { results: recent }, launches: { results: upcoming } },
+      now,
+    );
+    return {
+      stories: data.events.filter((e) => e.source === "The Space Devs"),
+      skipped: data.launchConflict,
+    };
+  };
+
+  it("never revives superseded windows when a new record is hidden or outside the horizon", () => {
+    for (const change of [
+      { status: { abbrev: "TBD" } },
+      { status: { abbrev: "Cancelled" } },
+      { net_precision: { name: "Day" } },
+      { window_start: "invalid" },
+      { window_start: "2026-12-26T05:00" },
+      { window_end: "2026-12-26T04:00Z" },
+      { window_start: "2026-12-29T10:00Z", window_end: "2026-12-29T11:00Z" },
+    ]) {
+      const next = { ...revision, ...change };
+      for (const result of [
+        outcome([mission], [next]),
+        outcome([next], [mission]),
+      ]) {
+        assert.deepEqual(result.stories, []);
+        assert.equal(
+          result.skipped,
+          change.window_start !== "2026-12-29T10:00Z",
+        );
+      }
+    }
+    const early = { ...revision, window_start: "2026-12-26T04:00Z" };
+    const oldResult = { ...mission, status: { abbrev: "Success" } };
+    assert.equal(
+      outcome([oldResult], [early]).stories[0].time,
+      Date.parse(early.window_start),
+    );
+  });
+
+  it("omits ambiguous records and future outcomes instead of guessing from endpoint order", () => {
+    for (const last_updated of [
+      null,
+      "bad",
+      mission.last_updated,
+      "2026-12-26T04:00Z",
+    ]) {
+      const other = { ...revision, last_updated, status: { abbrev: "Hold" } };
+      assert.deepEqual(outcome([mission], [other]), {
+        stories: [],
+        skipped: true,
+      });
+    }
+    const result = {
+      ...mission,
+      status: { abbrev: "Success" },
+      net: mission.window_start,
+    };
+    assert.deepEqual(outcome([result], []), { stories: [], skipped: true });
+    const partial = { ...mission, status: { abbrev: "Partial Failure" } };
+    assert.equal(
+      storyStatus(outcome([partial], []).stories[0], now),
+      "部分失敗",
+    );
+  });
+
+  it("uses revision time for ordering only and restricts countdowns to precise upcoming Go records", () => {
+    const read = (change) =>
+      outcome([], [{ ...mission, ...change }]).stories[0];
+    assert.equal(read({}).countdown, true);
+    assert.equal(read({}).revised, Date.parse(mission.last_updated));
+    assert.equal(
+      read({ net_precision: { name: "Hour" } }).countdown,
+      undefined,
+    );
+    assert.equal(read({ last_updated: null }).kind, "verify");
+    assert.equal(read({ net_precision: null }).kind, "verify");
+    assert.equal(outcome([mission], []).stories[0].kind, "verify");
+    for (const abbrev of ["TBC", "Hold"]) {
+      const story = read({ status: { abbrev } });
+      assert.equal(story.countdown, undefined);
+      assert.equal(
+        storyStatus(story, now),
+        abbrev === "Hold" ? "倒數暫停" : "時間待確認",
+      );
+      assert.equal(storyStatus(story, story.end + 1), "待確認結果");
+    }
+  });
+
+  it("distinguishes an empty publication window from a failed RSS request", async (ctx) => {
+    const { root, events } = page(ctx);
+    const old = nasa.replace("26 Dec", "25 Dec");
+    const future = nasa.replace("26 Dec", "27 Dec");
+    const data = snapshot({ nasa: old + future }, now);
+    assert.equal(data.latestNews, now - day - 3600000);
+    assert.equal(data.incomplete.includes("nasa"), false);
+    assert.equal(snapshot({ nasa: future }, now).latestNews, null);
+    assert.equal(
+      snapshot({ nasa: future + old + nasa }, now).latestNews,
+      now - 3600000,
+    );
+    let at = now;
+    ctx.mock.method(Date, "now", () => at);
+    const boundary = snapshot({ nasa: old.replace("02:00", "03:00") }, now);
+    await initSky(async () => boundary);
+    const footer = root.children[3];
+    const notice = () =>
+      footer.children.some((el) => el.textContent.includes("NASA"));
+    assert.equal(notice(), false);
+    at++;
+    events.minute();
+    assert.equal(notice(), true);
   });
 });

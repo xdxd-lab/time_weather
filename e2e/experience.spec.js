@@ -246,3 +246,58 @@ test("loads journal cover without IntersectionObserver", async ({ page }) => {
     /observatory\.jpg$/,
   );
 });
+
+test("distinguishes publication gaps, uncertain launch windows and verified countdowns", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 850 });
+  await page.route("**/src/sky-data.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body:
+        "export default " +
+        JSON.stringify({
+          updated: now,
+          latestNews: now - 86400001,
+          launchConflict: true,
+          events: ["tentative", "hold", "verify", "scheduled", "scheduled"].map(
+            (kind, i) => ({
+              ...scheduled,
+              kind,
+              title: "Mission " + i,
+              url: scheduled.url + i + "/",
+              countdown: i === 4,
+              revised: now - 14 * 86400000,
+            }),
+          ),
+        }),
+    }),
+  );
+  await page.goto("./");
+  const footer = page.locator(".sky-footer");
+  await expect(footer).toContainText("NASA");
+  await expect(footer).toContainText("已略過");
+  const kicker = page.locator(".sky-kicker");
+  for (const [i, expected] of [
+    "時間待確認",
+    "倒數暫停",
+    "發射時間待查證",
+    "預定發射",
+    "預定發射 · 約 2 小時 0 分後",
+  ].entries()) {
+    await page.locator(".sky-row").nth(i).click();
+    await expect(kicker).toHaveText(expected);
+    await expect(page.locator(".sky-desc")).toContainText(
+      "任務資料修訂於 2026/11/05",
+    );
+    if (i === 1) {
+      await page.locator(".sky-art").evaluate((img) => img.decode());
+      await page
+        .locator("#sky")
+        .screenshot({ path: testInfo.outputPath("sky-hold.png") });
+    }
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+});

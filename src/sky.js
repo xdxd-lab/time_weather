@@ -2,14 +2,15 @@ import { t } from "./i18n.js";
 import { createElement as el } from "./ui/dom.js";
 import { dateTimeFormatter } from "./format.js";
 
-/** @typedef {{category:string,title:string,url:string,time:number,end:number,kind:string,source:string,region:string}} Story */
-/** @typedef {{updated:number,events:Story[],incomplete?:string[]}} Snapshot */
+/** @typedef {{category:string,title:string,url:string,time:number,end:number,kind:string,source:string,region:string,countdown?:boolean,revised?:number}} Story */
+/** @typedef {{updated:number,events:Story[],incomplete?:string[],latestNews?:number|null,launchConflict?:boolean}} Snapshot */
 const day = 86400000;
 const categories = /** @type {const} */ (["all", "astro", "weather", "space"]);
 const kinds = /** @type {const} */ ([
   "scheduled",
   "tentative",
   "hold",
+  "verify",
   "confirmed",
   "failure",
   "partial",
@@ -28,9 +29,14 @@ export function storyStatus(story, now, updated = now) {
     if (now > story.end) return t("sky.pastPeak");
     return t(now < story.time ? "sky.almanac" : "sky.peak");
   }
-  if (kind === "scheduled" || kind === "tentative") {
+  if (
+    kind === "scheduled" ||
+    kind === "tentative" ||
+    kind === "hold" ||
+    kind === "verify"
+  ) {
     if (now > story.end) return t("sky.pending");
-    if (now - updated > 3 * 3600000) return t("sky.verify");
+    if (updated > now || now - updated > 3 * 3600000) return t("sky.verify");
     if (now >= story.time && kind === "scheduled") return t("sky.window");
   }
   return t(`sky.${kind}`);
@@ -72,8 +78,9 @@ export function until(ms) {
 }
 
 /** @param {string} zone */
-function formatter(zone) {
+function formatter(zone, includeYear = false) {
   const options = /** @type {const} */ ({
+    year: includeYear ? "numeric" : undefined,
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -119,7 +126,7 @@ function summary(story) {
   return [
     story.region,
     t(
-      story.kind === "scheduled" || story.kind === "tentative"
+      ["scheduled", "tentative", "hold", "verify"].includes(story.kind)
         ? "sky.launchTip"
         : "sky.result",
     ),
@@ -208,8 +215,13 @@ export async function initSky(load = loadSnapshot) {
       const label = status(featured);
       const countdown =
         featured.time > now &&
-        featured.kind !== "hold" &&
-        label !== t("sky.verify")
+        (featured.kind === "almanac" ||
+          featured.kind === "forecast" ||
+          (featured.kind === "scheduled" &&
+            featured.countdown === true &&
+            !data.incomplete?.includes("recent") &&
+            !data.incomplete?.includes("launches") &&
+            label === t("sky.scheduled")))
           ? until(featured.time - now)
           : "";
       const text = [label, countdown].filter(Boolean).join(" · ");
@@ -218,7 +230,12 @@ export async function initSky(load = loadSnapshot) {
     // The snapshot is immutable for this page. Ticks normally change only
     // the countdown, so leave the image, focus and scrolling untouched.
     const stale = now - data.updated > day / 2;
+    const newsGap =
+      data.latestNews === null ||
+      (data.latestNews !== undefined &&
+        (now - data.latestNews > day || data.latestNews > now));
     const signature = JSON.stringify([
+      newsGap,
       category,
       fmt.resolvedOptions().timeZone,
       stale,
@@ -259,7 +276,27 @@ export async function initSky(load = loadSnapshot) {
     const headline = el("h3", "", featured ? title(featured) : t("sky.empty"));
     headline.id = "sky-headline";
     if (featured) {
-      hero.append(kicker, headline, el("p", "sky-desc", summary(featured)));
+      const revision = featured.revised;
+      const note =
+        revision !== undefined &&
+        Number.isSafeInteger(revision) &&
+        revision > 0 &&
+        revision <= data.updated
+          ? t("sky.revised", {
+              time: formatter(fmt.resolvedOptions().timeZone, true).format(
+                revision,
+              ),
+            })
+          : "";
+      hero.append(
+        kicker,
+        headline,
+        el(
+          "p",
+          "sky-desc",
+          [note, summary(featured)].filter(Boolean).join(" · "),
+        ),
+      );
       const source = link(
         featured.url,
         featured.source + " · " + t("sky.read"),
@@ -322,6 +359,10 @@ export async function initSky(load = loadSnapshot) {
     footer.replaceChildren(
       el("span", "", t("sky.updated", { time: fmt.format(data.updated) })),
     );
+    if (newsGap) footer.append(el("span", "", t("sky.newsGap")));
+    if (data.launchConflict) {
+      footer.append(el("span", "sky-stale", t("sky.launchConflict")));
+    }
     if (data.incomplete?.length) {
       footer.append(el("span", "sky-stale", t("sky.incomplete")));
     }
