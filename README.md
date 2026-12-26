@@ -51,6 +51,7 @@ npm run dev
 | `npm run check` | 一次跑完 lint、格式、型別和單元測試 |
 | `npm run test:coverage` | 執行單元測試並檢查覆蓋率 |
 | `npm run test:e2e` | 以 Playwright 驗證真實瀏覽器操作；初次執行前先用 `npx playwright install chromium` 安裝瀏覽器 |
+| `npm run test:visual` | 本機比對四種版面的全頁截圖。執行環境、只擷取候選圖與更新基準見[本機視覺回歸](docs/verification.md#本機視覺回歸) |
 
 測試範圍、效能量測方式和重現檢查表請見[驗證與效能量測](docs/verification.md)。
 

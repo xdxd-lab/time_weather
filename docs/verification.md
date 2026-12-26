@@ -13,6 +13,34 @@
 
 單元檔案置於 `tests/**/*.test.js`，使用 `node:test` 和 `node:assert/strict`。瀏覽器案例置於 `e2e/**/*.spec.js`，API fixture 集中在 [`tests/helpers/fixtures.js`](../tests/helpers/fixtures.js)。變更回應格式，請同步更新 fixture 與解析測試，不要讓測試因即時天氣或網路狀態而失敗。
 
+## 本機視覺回歸
+
+使用 Node.js 24、`npm ci` 及 `npx playwright install chromium`。每次先確認 4173 埠空閒，依序執行各項瀏覽器測試。視覺測試會自行啟動靜態伺服器，拒絕重用既有服務。請先留存需要的輸出，下一次 Playwright 執行可能清空 `test-results/`。
+
+| 指令 | 通過條件 |
+| --- | --- |
+| `npm run test:visual` | 四組版面各載入兩次，兩張全頁 PNG 解碼後相符，且各自符合已審閱的基準。缺少基準、尺寸不同或超出下述容差都會失敗。 |
+| `npm run test:visual:capture` | 檢查頁面、比對器與兩次擷取的穩定性，供建立候選圖使用。略過基準比對，不能據此認定畫面沒有回歸。 |
+
+條件固定為深色 320×900、390×844，淺色 820×1000、1440×1000，DPR 1、減少動態、`zh-TW`、`Asia/Taipei`、2026-11-19 10:45:00。預設台北的預報和搜尋共用 [e2e fixture](../e2e/weather-fixture.js)，空品和天象模組由[視覺測試](../e2e/visual.js)攔截，固定顯示 AQI 72 與流星雨。為減少捲動後圓角的繪製差異，[視覺測試設定](../visual.config.js)指定單一光柵執行緒並停用局部光柵化。測試會捲到封面觸發載入，再回頂端等字型及圖片解碼，檢查預報、水平溢出、頁面錯誤與非預期外連。搜尋結果、鍵盤焦點、展開與定位等操作仍需跑 `npm run test:e2e`。
+
+輸出在 `test-results/visual/`。每個版面子目錄含第一張（如 `820-light.png`）和 `round2.png`。終端及 `summary.json` 記錄 Chromium 版本、比對類別、差異像素數 `changed`、第一個超限位置及遮罩像素數 `masked`。保留未遮擋的原圖。只有 820 淺色搜尋框最上方一列，每次比對允許最多 24 個像素的各 RGBA 通道差值不超過 1，以容納原型觀察到的邊緣繪製差異。此處極小的變化可能漏報，審圖仍需看搜尋框。其他位置逐像素比對，包含控制項文字、圖示與逐時卡片。
+
+### 審閱與更新基準
+
+基準依 Node 的 `process.platform` 和 `process.arch` 分目錄。隨附的 `darwin-arm64` 基準使用 macOS 27.2、Playwright 1.65.1、Chromium headless shell 159.0.8154.6。系統字型、作業系統和瀏覽器版本都可能影響像素，因此本機另跑，不納入一般 e2e 或 CI。不同環境先在已知正常的版本擷取並審閱，再用同一環境驗證變更。
+
+1. 先跑比對，核對失敗位置與環境。建立新環境基準或刻意改版時才跑 `npm run test:visual:capture`。兩個指令都不會改寫基準。
+2. 確認全部通過，逐張檢查兩輪圖片及舊基準，特別留意控制項、文字、捲動邊界和頁尾。若資料、版本或字型有誤，先修正環境。只複製已核准的版面。以下指令在專案根目錄更新 820 淺色圖。
+
+   ```sh
+   dest="e2e/baselines/$(node -p 'process.platform + "-" + process.arch')"
+   mkdir -p "$dest"
+   cp test-results/visual/visual.js-820-light-Taipei-chromium/820-light.png "$dest/"
+   ```
+
+3. 重新跑 `npm run test:visual`。檢查 Git 差異，將有意的畫面變更、對應基準與更新理由一起提交。勿提交測試輸出或用擴大遮罩處理不明差異。
+
 ## 手動冒煙測試
 
 1. 在 320、360、390、820、1024 和 1440 px 檢查淺／深色及減少動態效果。窄螢幕同列放入 100%、−12°、104°，確認水滴與溫度不重疊。展開一天並移入滑鼠，確認溫度條底軌仍可見。

@@ -41,6 +41,8 @@
     "test": "node --test \"tests/**/*.test.js\"",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude=\"tests/**\" --test-coverage-lines=95 --test-coverage-branches=85 --test-coverage-functions=90 \"tests/**/*.test.js\"",
     "test:e2e": "playwright test",
+    "test:visual": "playwright test --config visual.config.js",
+    "test:visual:capture": "npm run test:visual -- --ignore-snapshots",
     "check": "npm run lint && npm run format:check && npm run typecheck && npm test"
   },
   "devDependencies": {
