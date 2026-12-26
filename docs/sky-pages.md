@@ -1,6 +1,6 @@
-# 選用的 Pages 奇聞更新流程
+# 選用的 Pages 奇聞與空品更新流程
 
-目前 Pages 仍從 `main` 根目錄發布。[Sky Pages 範本](templates/sky-pages.yml) 在工作流程目錄外，合併本文件不會啟用排程，也不會修改 Pages 設定。啟用後改為發布整站 artifact，奇聞只會更新在線上產物中。分支內的 `src/sky-data.js` 仍由[手動流程](sky-and-sound.md)維護。
+目前 Pages 仍從 `main` 根目錄發布。[Sky Pages 範本](templates/sky-pages.yml) 在工作流程目錄外，合併本文件不會啟用排程，也不會修改 Pages 設定。啟用後改為發布整站 artifact，奇聞與空品只會更新在線上產物中。分支內的 `src/sky-data.js` 仍由[手動流程](sky-and-sound.md)維護。
 
 ## 啟用前與切換
 
@@ -13,10 +13,27 @@
 
 - 僅接受本庫 `main` 的推送、手動與每小時第 17 分（UTC）的排程。並行控制會讓部署依序進行，待執行項目可能被更新的項目替換。上傳前及部署前各比對一次最新 `main` SHA。若等待核准或重試使產物超過 3 小時，部署也會中止，需重新執行完整流程。比對和發布並非原子操作，仍須核對最終的版本。
 - build 僅讀取內容，checkout 不保存憑證。Node 24 依鎖檔安裝工具並停用套件安裝腳本。deploy 不簽出程式，只用 `contents: read` 查 SHA、`pages: write` 與 `id-token: write` 部署。兩者都不能推送。更新 action 時核對官方版本與完整提交 SHA。
-- `npm run build:pages` 會連外取得四個公開端點，僅在不存在的 `_site/` 產生整站。請用乾淨副本或先移走舊產物。輸出以 `index.html` 為根，不再包一層 `time_weather/`。新增靜態資產時同步維護 [檔案白名單](../scripts/build-pages.mjs)。只包含首頁、404、manifest、分享圖、必要的程式與素材、快照和時間標記。拒絕連結檔案，檢查路徑和 CSP。測試可用 `node --test tests/pages.test.js` 離線執行。
-- 任一端點失敗、兩個發射端點任一沒有可解析任務、NOAA 無有效資料列、來源連結或快照時間無效，都會阻止部署。沒有磁暴事件可以正常發布。站內資料模組只用固定程式碼解析序列化 JSON，來源文字不放進 shell、工作流程指令或 HTML。擷取成功不能保證上游內容即時或正確，年度天象資料仍須人工維護。
+- `npm run build:pages` 會連外取得四個奇聞端點及一次 17 城空品批次預報，僅在不存在的 `_site/` 產生整站。請用乾淨副本或先移走舊產物。輸出以 `index.html` 為根，不再包一層 `time_weather/`。新增靜態資產時同步維護 [檔案白名單](../scripts/build-pages.mjs)。只包含首頁、404、manifest、分享圖、必要的程式與素材、快照和時間標記。拒絕連結檔案，檢查路徑和 CSP。測試可用 `node --test tests/pages.test.js` 離線執行。
+- 任一奇聞端點失敗、兩個發射端點任一沒有可解析任務、NOAA 無有效資料列、來源連結或快照時間無效，都會阻止部署。沒有磁暴事件可以正常發布。站內資料模組只用固定程式碼解析序列化 JSON，來源文字不放進 shell、工作流程指令或 HTML。擷取成功不能保證上游內容即時或正確，年度天象資料仍須人工維護。
 
-## 失敗監控與獨立檢查
+## 空品刷新與備援
+
+首次成功部署並確認公開空品標記後，可另將 [空品監控範本](templates/air-monitor.yml) 複製至 `.github/workflows/air-monitor.yml`，經審查後啟用。它在每小時第 47 分讀取已發布的空品標記，亦可手動執行，不依賴建置或部署成功。訂閱這個工作流程的失敗通知。回到分支部署前，請在 Actions 停用此監控。兩份範本都受 GitHub 排程延遲與停用影響，建議另設外部監看。
+
+每次建置都用固定清單重新取得空品。請先確認 [API 條款、模型署名與用量](source-review.md)，免費端點限非商業用途。啟用範本前，仍要在分支手動執行 `npm run refresh:air` 並審查、提交快照。
+
+- 成功時只在產物寫入新的 `src/air-data.js`、可供下次建置讀取的 `air-snapshot.json` 和獨立標記 `air-freshness.json`。標記的 `updated` 是空品快照原始產生時間（UTC 毫秒），`source` 是 `fresh`。奇聞的 `freshness.json` 不代表空品狀態。
+- 空品端點失敗時，比較分支快照（`local`）和同站上次發布的 JSON（`previous`），採用通過驗證且較新的一份。只接受固定網址，不追蹤轉址或執行遠端模組。首次部署、站點改址或快取延遲時，可能僅有分支備援可用。重包裝不重設時效。滿 24 小時卡片停顯數值並標示過期，兩份都無法驗證則顯示空品無法讀取（`unavailable`，`updated` 為 `null`）。
+- 空品擷取失敗時 build 記錄警告，獨立的 `air-monitor` 工作會失敗並使 workflow 呈紅色。deploy 只依賴 build，可照常發布天氣與奇聞。先查 deploy 結果再決定是否重試。磁碟寫入、整站驗證或奇聞建置失敗仍會阻止整站部署。
+- 在獨立監看主機分開執行下方空品指令和下一節的奇聞指令，分別接到告警。空品使用備援會立即告警。遺失、格式錯誤、未來時間或超過 3 小時也會失敗，可發現排程未觸發。維護者檢查服務配額及來源後，從最新 main 重跑。若回到分支部署，停用兩個產物監看並恢復手動維護。
+
+```bash
+set -o pipefail
+curl --fail --silent --show-error --max-time 15 --max-filesize 1024 \
+  https://xdxd-lab.github.io/time_weather/air-freshness.json | node scripts/check-freshness.mjs --air
+```
+
+## 奇聞失敗監控與獨立檢查
 
 建置失敗時不呼叫 deploy，線上保留上一版。失敗步驟會留下錯誤註記與執行摘要。摘要不保證送達通知，取消、逾時或未觸發也可能沒有摘要。請讓排程負責人（最後修改 cron 的人）在 GitHub 通知設定啟用 Actions 失敗通知，安排第二位維護者定期檢查最近成功時間與連續失敗。排程可能延遲或略過，公開庫連續 60 天沒有活動會自動停用排程，必要時從 Actions 重新啟用。參閱 [GitHub 排程限制與通知](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)。
 

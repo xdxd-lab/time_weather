@@ -180,3 +180,22 @@ test("keeps weather available when the air data module fails to load", async ({
   );
   expect(airRequests).toEqual([]);
 });
+
+test("keeps the weather usable when Pages has no air snapshot to publish", async ({
+  page,
+}) => {
+  const requests = await setup(page);
+  await page.route(airModule, (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: "export default null;",
+    }),
+  );
+  await page.goto("./");
+  await expect(page.locator("#air-status")).toHaveText(
+    "暫時無法讀取空品資料。",
+  );
+  await expect(page.locator("#air-aqi")).toHaveText("—");
+  await expect(page.locator("#hourly-list > li.hour")).toHaveCount(24);
+  expect(requests).toEqual([]);
+});

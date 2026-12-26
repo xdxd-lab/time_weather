@@ -42,6 +42,7 @@ export class AirCard {
     // Resolve against the current selection even if it changed during import.
     void import("../air-data.js")
       .then(({ default: data }) => {
+        if (!data) throw new Error("Missing air snapshot");
         this.data = data;
         if (this.city) this.render(Date.now());
       })

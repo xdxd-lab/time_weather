@@ -9,6 +9,7 @@ import {
   feeds,
   parseLaunches,
 } from "./refresh-sky.mjs";
+import { stageAir } from "./pages-air.mjs";
 import { selectStories } from "../src/sky.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -36,7 +37,6 @@ const files = [
   ...[
     "air",
     "air-cities",
-    "air-data",
     "ui/air",
     "api/forecast",
     "api/geocoding",
@@ -148,7 +148,7 @@ async function readAsset(source, path) {
 
 export async function buildPages(
   output,
-  { source = root, load = download } = {},
+  { source = root, load = download, airRequest = fetch } = {},
 ) {
   // Refuse to merge into an existing directory or follow a destination link.
   await mkdir(output);
@@ -200,6 +200,11 @@ export async function buildPages(
           { flag: "wx" },
         );
       },
+    });
+    await stageAir(output, {
+      request: airRequest,
+      readLocal: async () =>
+        (await readAsset(source, "src/air-data.js")).toString("utf8"),
     });
   } catch (error) {
     await rm(output, { recursive: true, force: true });

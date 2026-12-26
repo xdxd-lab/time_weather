@@ -52,30 +52,50 @@ export function parseAir(rows, updated) {
     }
     const aqi = data.us_aqi;
     const pm25 = data.pm2_5;
-    for (const series of [aqi, pm25]) {
-      if (
-        !Array.isArray(series) ||
-        series.length !== 48 ||
-        !series.every(
-          (value) =>
-            value === null ||
-            (Number.isFinite(value) && value >= 0 && value <= 10000),
-        ) ||
-        !series.some((value) => value !== null)
-      ) {
-        throw new Error("Invalid air quality series for " + city.id);
-      }
-    }
+    validateSeries(aqi, pm25, city.id);
     cities[city.id] = { aqi, pm25 };
   }
   return { updated, start, cities };
 }
 
-export async function refreshAir({
-  file = target,
-  request = fetch,
-  now = Date.now,
-} = {}) {
+function validateSeries(aqi, pm25, id) {
+  for (const series of [aqi, pm25]) {
+    if (
+      !Array.isArray(series) ||
+      series.length !== 48 ||
+      !series.every(
+        (value) =>
+          value === null ||
+          (Number.isFinite(value) && value >= 0 && value <= 10000),
+      ) ||
+      !series.some((value) => value !== null)
+    ) {
+      throw new Error("Invalid air quality series for " + id);
+    }
+  }
+}
+
+// Copy only known IDs and numeric readings. Never evaluate a deployed module.
+export function validateAirSnapshot(data, now) {
+  const { updated, start } = data;
+  if (
+    !Number.isSafeInteger(updated) ||
+    updated <= 0 ||
+    updated > now ||
+    start !== Math.floor(updated / (24 * hour)) * 24 * hour
+  ) {
+    throw new Error("Invalid air snapshot time");
+  }
+  const cities = {};
+  for (const { id } of airCities) {
+    const { aqi, pm25 } = data.cities[id];
+    validateSeries(aqi, pm25, id);
+    cities[id] = { aqi, pm25 };
+  }
+  return { updated, start, cities };
+}
+
+export async function loadAir(request = fetch, now = Date.now) {
   const url = airUrl();
   const response = await request(url.href, {
     redirect: "error",
@@ -90,7 +110,18 @@ export async function refreshAir({
   ) {
     throw new Error("Unexpected air quality response: " + response.status);
   }
-  const snapshot = parseAir(await response.json(), now());
+  return parseAir(await response.json(), now());
+}
+
+export async function refreshAir({
+  file = target,
+  request = fetch,
+  now = Date.now,
+} = {}) {
+  await writeAir(file, await loadAir(request, now));
+}
+
+export async function writeAir(file, snapshot) {
   // Only fixed keys and validated numbers/null reach the same-site module.
   const temp = file + "." + randomUUID() + ".tmp";
   try {

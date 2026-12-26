@@ -57,10 +57,18 @@ async function temporary(ctx) {
 
 it("stages only public files, keeps external text inert and refuses to reuse output", async (ctx) => {
   const site = join(await temporary(ctx), "site");
-  await buildPages(site, { load });
+  ctx.mock.method(console, "warn", () => {});
+  await buildPages(site, {
+    load,
+    airRequest: async () => {
+      throw new Error("offline");
+    },
+  });
   const paths = await readdir(site, { recursive: true });
   assert.deepEqual((await readdir(site)).sort(), [
     "404.html",
+    "air-freshness.json",
+    "air-snapshot.json",
     "assets",
     "docs",
     "freshness.json",
@@ -85,6 +93,17 @@ it("stages only public files, keeps external text inert and refuses to reuse out
   ]) {
     assert.ok(paths.includes(path));
   }
+  const air = JSON.parse(
+    await readFile(join(site, "air-snapshot.json"), "utf8"),
+  );
+  assert.deepEqual(
+    JSON.parse(await readFile(join(site, "air-freshness.json"), "utf8")),
+    { updated: air.updated, source: "local" },
+  );
+  assert.equal(
+    await readFile(join(site, "src/air-data.js"), "utf8"),
+    await read("src/air-data.js"),
+  );
   const code = await readFile(join(site, "src/sky-data.js"), "utf8");
   assert.doesNotMatch(code, /<script|<img|<\/script/i);
   const { default: data } = await import(
@@ -182,6 +201,12 @@ it("keeps the Pages recipe usable after copying it to workflows", async () => {
     assert.match(job, /commits\/main.*GITHUB_SHA/);
   }
   assert.match(build, /npm run check:freshness < _site\/freshness.json/);
+  assert.match(build, /if npm run check:air < _site\/air-freshness.json; then/);
+  assert.match(
+    deploy,
+    /air-monitor:\s+needs: build\s+if: needs.build.outputs.air_ok != 'true'/,
+  );
+  assert.match(deploy, /^\s+needs: build\s+runs-on:/);
   assert.match(deploy, /needs\.build\.outputs\.updated/);
   assert.match(deploy, /age >= 0 && age <= 10800000/);
   assert.match(deploy, /pages: write\s+id-token: write/);

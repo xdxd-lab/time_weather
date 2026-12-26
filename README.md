@@ -46,6 +46,7 @@ npm run dev
 | `npm run refresh:air` | 以固定 17 城公開座標更新 `src/air-data.js`，驗證失敗時保留舊檔。發布前手動執行，重新載入頁面後生效 |
 | `npm run refresh:sky` | 重新擷取公開來源，產生 `src/sky-data.js`。發布前須核對資料，不會自動部署 |
 | `npm run refresh:sky:strict` | 發布前選用。四個端點均成功才替換奇聞快照 |
+| `npm run check:air < _site/air-freshness.json` | 檢查選用 Pages 產物的空品時效。使用備援、時間異常或超過 3 小時即失敗 |
 | `npm run check:sky` | 離線檢查快照完整性與擷取時間，超過 12 小時或晚於現在即失敗 |
 | `npm run check` | 一次跑完 lint、格式、型別和單元測試 |
 | `npm run test:coverage` | 執行單元測試並檢查覆蓋率 |
@@ -73,7 +74,7 @@ npm run dev
 - 天氣與預報由 [Open-Meteo](https://open-meteo.com/) 提供，依 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 標示來源。地名來自 [GeoNames](https://www.geonames.org/)。地名搜尋的中文資料可能混用簡繁字或缺漏；找不到時可試 `Taipei`、`Kaohsiung`、`Taichung` 等英文名稱。
 - 空品來自 [Open-Meteo 與 CAMS 全球及歐洲 ENSEMBLE 模型](https://open-meteo.com/en/docs/air-quality-api)。美國 AQI 取整數，PM2.5 顯示至多一位小數。這是城市代表點的模型估計，可能與附近測站不同。瀏覽器只讀本站快照，空品服務不會收到訪客座標。
 - [城市清單](src/air-cities.js)涵蓋台北、新北、桃園、新竹、台中、台南、高雄、花蓮、東京、大阪、首爾、新加坡、倫敦、紐約、洛杉磯、巴黎及雪梨。僅預設台北及符合清單 GeoNames ID 的搜尋結果可用。即使同名或相鄰也不會套用其他地點的數值。
-- 更新器核對回應網址、城市順序、網格、單位及 UTC 當日零時起的 48 筆逐時資料，再以同目錄暫存檔原子替換。缺值顯示「—」，快照滿 24 小時或超出預報範圍即停顯數值。分支發布與選用的 Pages 範本均使用已提交的空品快照，奇聞排程不刷新空品。
+- 更新器核對回應網址、城市順序、網格、單位及 UTC 當日零時起的 48 筆逐時資料，再以同目錄暫存檔原子替換。缺值顯示「—」，快照滿 24 小時或超出預報範圍即停顯數值。目前的分支發布使用已提交的快照，需手動更新。選用的 [Pages 範本](docs/sky-pages.md)會另行刷新空品並獨立告警，目前未啟用。
 - 預報為數值天氣模式資料。在台灣，警特報與災害性天氣請以[中央氣象署](https://www.cwa.gov.tw/)發布為準。
 - 不使用 Cookie、分析或追蹤程式。預報請求會傳送四捨五入後的座標給 Open-Meteo。資料如何流動及如何修改 API 設定，見[架構與部署](docs/architecture.md)。
 - 此瀏覽器會保存手動選擇的城市、單位、收藏與背景動畫偏好。清除網站資料會移除這些紀錄。裝置定位與預設台北的座標和預報都不會寫入儲存空間。

@@ -1,7 +1,7 @@
 // Read only the tiny public JSON marker on stdin, never remote JavaScript.
 import { pathToFileURL } from "node:url";
 
-export async function checkFreshness(stream, now = Date.now()) {
+export async function checkFreshness(stream, now = Date.now(), kind = "sky") {
   let text = "";
   for await (const chunk of stream) {
     text += chunk;
@@ -9,10 +9,14 @@ export async function checkFreshness(stream, now = Date.now()) {
   }
   const data = JSON.parse(text);
   const updated = data?.updated;
+  const air = kind === "air";
+  if (air && data?.source !== "fresh") {
+    throw new Error("Air refresh failed or marker missing");
+  }
   if (
     !Number.isSafeInteger(updated) ||
     updated <= 0 ||
-    Object.keys(data).length !== 1 ||
+    Object.keys(data).length !== (air ? 2 : 1) ||
     updated > now ||
     now - updated > 3 * 3600000
   ) {
@@ -25,11 +29,17 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
+  const air = process.argv.includes("--air");
   try {
-    console.info("Sky snapshot UTC", await checkFreshness(process.stdin));
+    console.info(
+      air ? "Air snapshot UTC" : "Sky snapshot UTC",
+      await checkFreshness(process.stdin, Date.now(), air ? "air" : "sky"),
+    );
   } catch {
     console.error(
-      "Missing, invalid, future or older than three hours: freshness.json",
+      air
+        ? "Air refresh failed or air-freshness.json is missing, invalid, future or older than three hours"
+        : "Missing, invalid, future or older than three hours: freshness.json",
     );
     process.exitCode = 1;
   }
