@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-26
+
 ### 新增
 
 - 主卡加入跟隨所選城市晝夜、晨昏與天氣變化的山水場景。可手動停止動畫，並尊重系統的減少動態設定。
@@ -163,7 +165,8 @@
 - 新增嚴格的 Content Security Policy，移除所有行內腳本與樣式。
 - 送出的座標四捨五入至約 1 公里；不儲存裝置位置。
 
-[Unreleased]: https://github.com/xdxd-lab/time_weather/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/xdxd-lab/time_weather/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/xdxd-lab/time_weather/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/xdxd-lab/time_weather/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/xdxd-lab/time_weather/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/xdxd-lab/time_weather/compare/v1.3.0...v1.3.1
