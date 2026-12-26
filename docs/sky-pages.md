@@ -1,0 +1,37 @@
+# 選用的 Pages 奇聞更新流程
+
+目前 Pages 仍從 `main` 根目錄發布。[Sky Pages 範本](templates/sky-pages.yml) 在工作流程目錄外，合併本文件不會啟用排程，也不會修改 Pages 設定。啟用後改為發布整站 artifact，奇聞只會更新在線上產物中。分支內的 `src/sky-data.js` 仍由[手動流程](sky-and-sound.md)維護。
+
+## 啟用前與切換
+
+1. 由維護者確認[資料來源、額度和素材權利](source-review.md)、Actions 用量、公開網址與聯絡人。記下目前 Pages 來源、最後正常的提交 SHA、線上快照擷取時間。先通過既有 CI 並保護 `main`。本範本獨立執行 `npm run check`，不等待其他 workflow 的瀏覽器測試。
+2. 確認預設分支是 `main`，允許範本列出的 GitHub 官方 actions，在 Environments 將 `github-pages` 限制為受保護的 `main`。若要求人工核准，每小時的部署也會等待。先排除其他會寫入 Pages 的 workflow。
+3. 在審查分支執行 `mkdir -p .github/workflows`，再執行 `cp docs/templates/sky-pages.yml .github/workflows/sky-pages.yml`。保留原範本，往後同步維護兩份。經授權後，在切換時段把 Settings → Pages → Build and deployment → Source 改為 **GitHub Actions**，隨即合併已審查的 PR。來源切換到首次成功部署前可能有空窗。詳見 [GitHub Pages 自訂工作流程](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)。
+4. 首次由 push 觸發，也可在 Actions → Sky Pages → Run workflow 選 `main`。確認 build、deploy、環境紀錄與最新 SHA。開啟 `https://xdxd-lab.github.io/time_weather/`，核對奇聞時間、語系、音景、圖示與分享圖。開啟不存在的多層路徑確認 HTTP 404、樣式、回首頁連結與兩頁 CSP，最後檢查下方時間標記。
+
+## 產物與權限
+
+- 僅接受本庫 `main` 的推送、手動與每小時第 17 分（UTC）的排程。並行控制會讓部署依序進行，待執行項目可能被更新的項目替換。上傳前及部署前各比對一次最新 `main` SHA。若等待核准或重試使產物超過 3 小時，部署也會中止，需重新執行完整流程。比對和發布並非原子操作，仍須核對最終的版本。
+- build 僅讀取內容，checkout 不保存憑證。Node 24 依鎖檔安裝工具並停用套件安裝腳本。deploy 不簽出程式，只用 `contents: read` 查 SHA、`pages: write` 與 `id-token: write` 部署。兩者都不能推送。更新 action 時核對官方版本與完整提交 SHA。
+- `npm run build:pages` 會連外取得四個公開端點，僅在不存在的 `_site/` 產生整站。請用乾淨副本或先移走舊產物。輸出以 `index.html` 為根，不再包一層 `time_weather/`。新增靜態資產時同步維護 [檔案白名單](../scripts/build-pages.mjs)。只包含首頁、404、manifest、分享圖、必要的程式與素材、快照和時間標記。拒絕連結檔案，檢查路徑和 CSP。測試可用 `node --test tests/pages.test.js` 離線執行。
+- 任一端點失敗、兩個發射端點任一沒有可解析任務、NOAA 無有效資料列、來源連結或快照時間無效，都會阻止部署。沒有磁暴事件可以正常發布。站內資料模組只用固定程式碼解析序列化 JSON，來源文字不放進 shell、工作流程指令或 HTML。擷取成功不能保證上游內容即時或正確，年度天象資料仍須人工維護。
+
+## 失敗監控與獨立檢查
+
+建置失敗時不呼叫 deploy，線上保留上一版。失敗步驟會留下錯誤註記與執行摘要。摘要不保證送達通知，取消、逾時或未觸發也可能沒有摘要。請讓排程負責人（最後修改 cron 的人）在 GitHub 通知設定啟用 Actions 失敗通知，安排第二位維護者定期檢查最近成功時間與連續失敗。排程可能延遲或略過，公開庫連續 60 天沒有活動會自動停用排程，必要時從 Actions 重新啟用。參閱 [GitHub 排程限制與通知](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)。
+
+切換後，從獨立於 GitHub Actions 的監看主機執行以下指令，將非零退出碼接到既有告警管道。本專案沒有設定外部排程或收件人。
+
+```bash
+set -o pipefail
+curl --fail --silent --show-error --max-time 15 --max-filesize 1024 \
+  https://xdxd-lab.github.io/time_weather/freshness.json | node scripts/check-freshness.mjs
+```
+
+也可用 `npm run check:freshness < _site/freshness.json` 離線檢查。標記只有 UTC 毫秒 `updated`，代表擷取時間。工具只解析 JSON，拒絕缺漏、額外欄位、未來時間與超過 3 小時的標記，為排程延誤留出緩衝。此門檻比手動快照的 12 小時更早告警。請校準監看主機時鐘，留意 CDN 快取。現有分支部署沒有此標記。
+
+## 停用、排障與回退
+
+- 若連續兩次失敗或外部檢查告警，先核對 Actions 最近成功時間、失敗的來源名稱、服務配額、環境核准和線上內容。排除後從最新 `main` 手動執行一次。若只需暫停定時刷新，透過 PR 移除啟用檔的 `schedule`，保留推送和手動觸發。
+- 若部署已送出後失敗或中斷，先確認 Pages 實際生效版本。平台端結果無法由建置程式保證。需要緊急凍結時，在 Actions 停用 Sky Pages，核對並處理仍在執行或等待核准的工作。停用後不會自動恢復分支發布。
+- 回到已知正常的版本時，用審查過的 revert 修復 `main`，確認分支快照可用，必要時依手動流程刷新並審查。移除啟用檔，將 Pages Source 改回 **Deploy from a branch → main → /(root)**。確認分支部署成功並重做首頁與深層 404 驗收，停用對時間標記的檢查。分支快照可能早於上一個 artifact，故回退時務必記錄差異。

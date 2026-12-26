@@ -270,8 +270,9 @@ export async function refresh({
   for (const [key, url] of Object.entries(feeds)) {
     try {
       results[key] = await load(url);
-    } catch (error) {
-      console.warn("Sky feed unavailable", key, error.message);
+    } catch {
+      // Parser errors may contain untrusted response text or workflow commands.
+      console.warn("Sky feed unavailable", key);
     }
   }
   const data = snapshot(results, Date.now());

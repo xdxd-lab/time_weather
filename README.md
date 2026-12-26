@@ -62,7 +62,9 @@ npm run dev
 | [`src/config.js`](src/config.js)、[`src/format.js`](src/format.js)、[`src/storage.js`](src/storage.js) | 集中設定、時間與數值格式、本機偏好 |
 | [`tests/`](tests/)、[`e2e/`](e2e/)、[`.github/workflows/ci.yml`](.github/workflows/ci.yml) | 單元與 HTML 契約測試、瀏覽器測試、持續整合 |
 
-網站**無建置步驟、無執行期套件依賴**。Node.js、TypeScript（JSDoc／`checkJs`）、ESLint、Prettier、Playwright 都只用於開發驗證。[架構與部署](docs/architecture.md) 說明資料流、隱私邊界、設定和部署。
+選用的[奇聞更新與 Pages 部署範本](docs/sky-pages.md)包含整站打包、獨立時效檢查及回退步驟，目前未啟用。商用前請先核對[資料與素材來源](docs/source-review.md)。
+
+網站可**直接以靜態檔案提供，瀏覽器無執行期套件依賴**。本機開發、驗證和選用的發布工具使用 Node.js 24。[架構與部署](docs/architecture.md) 說明資料流、隱私邊界、設定和部署。
 
 ## 資料與限制
 

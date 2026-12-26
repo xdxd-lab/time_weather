@@ -5,6 +5,7 @@ export default [
   {
     ignores: [
       "node_modules/",
+      "_site/",
       "coverage/",
       "playwright-report/",
       "test-results/",

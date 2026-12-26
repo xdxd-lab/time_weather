@@ -30,6 +30,8 @@
     "refresh:sky": "node scripts/refresh-sky.mjs",
     "refresh:sky:strict": "node scripts/refresh-sky.mjs --strict",
     "check:sky": "node scripts/refresh-sky.mjs --check",
+    "build:pages": "node scripts/build-pages.mjs",
+    "check:freshness": "node scripts/check-freshness.mjs",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
