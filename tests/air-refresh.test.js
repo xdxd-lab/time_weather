@@ -111,7 +111,7 @@ it("writes a validated response from the exact source with JSON content type", a
         headers: new Headers({
           "content-type": "application/json; charset=utf-8",
         }),
-        json: fixtureRows,
+        body: [Buffer.from(JSON.stringify(fixtureRows()))],
       };
     },
   });
@@ -193,13 +193,13 @@ it("rejects errors, redirects, and non-JSON responses", async () => {
     status: 200,
     url,
     headers: new Headers({ "content-type": "application/json" }),
-    json: fixtureRows,
+    body: [Buffer.from(JSON.stringify(fixtureRows()))],
   };
   for (const response of [
     { ...base, ok: false, status: 503 },
     { ...base, url: url + "&redirected=1" },
     { ...base, headers: new Headers({ "content-type": "text/plain" }) },
-    { ...base, json: async () => [{ error: true }] },
+    { ...base, body: [Buffer.from('[{"error":true}]')] },
   ]) {
     await assert.rejects(
       refreshAir({ file: await tempFile(), request: async () => response }),
@@ -228,7 +228,7 @@ it("keeps the prior file and removes its temporary file when refresh validation 
         status: 200,
         url: airUrl().href,
         headers: new Headers({ "content-type": "application/json" }),
-        json: async () => [],
+        body: [Buffer.from("[]")],
       }),
     }),
   );
@@ -255,10 +255,49 @@ it("cleans up a temporary file if the final rename fails", async () => {
         ok: true,
         url,
         headers: new Headers({ "content-type": "application/json" }),
-        json: fixtureRows,
+        body: [Buffer.from(JSON.stringify(fixtureRows()))],
       }),
     }),
     { code: /^(EISDIR|EPERM|EACCES|ENOTDIR)$/ },
   );
   assert.deepEqual(await readdir(join(file, "..")), ["air-data.js"]);
+});
+
+it("accepts exactly 64 KiB and cancels a chunked overflow without replacing the file", async () => {
+  const file = await tempFile();
+  const bytes = Buffer.alloc(65536, 32);
+  bytes.write(JSON.stringify(fixtureRows()));
+  const write = (body) =>
+    refreshAir({
+      file,
+      now: () => updated,
+      request: async (url) => ({
+        ok: true,
+        url,
+        headers: new Headers({
+          "content-type": "application/json",
+          "content-length": "1",
+        }),
+        body,
+      }),
+    });
+  await write([bytes.subarray(0, 123), bytes.subarray(123)]);
+  const before = await readFile(file, "utf8");
+  let cancelled = false;
+  await assert.rejects(
+    write(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes);
+          controller.enqueue(Buffer.from(" "));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }),
+    ),
+    /Oversized/,
+  );
+  assert.equal(cancelled, true);
+  assert.equal(await readFile(file, "utf8"), before);
 });

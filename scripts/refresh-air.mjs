@@ -55,6 +55,14 @@ export function parseAir(rows, updated) {
     validateSeries(aqi, pm25, city.id);
     cities[city.id] = { aqi, pm25 };
   }
+  const slot = Math.floor((updated - start) / hour);
+  if (
+    Object.values(cities).every(
+      ({ aqi, pm25 }) => aqi[slot] === null && pm25[slot] === null,
+    )
+  ) {
+    throw new Error("No current air readings");
+  }
   return { updated, start, cities };
 }
 
@@ -95,6 +103,20 @@ export function validateAirSnapshot(data, now) {
   return { updated, start, cities };
 }
 
+// Bound decoded bytes even when Content-Length is absent or compressed.
+export async function readAirJson(body) {
+  const bytes = Buffer.alloc(64 * 1024);
+  let size = 0;
+  for await (const chunk of body) {
+    if (size + chunk.byteLength > bytes.length) {
+      throw new Error("Oversized air response");
+    }
+    bytes.set(chunk, size);
+    size += chunk.byteLength;
+  }
+  return JSON.parse(bytes.toString("utf8", 0, size));
+}
+
 export async function loadAir(request = fetch, now = Date.now) {
   const url = airUrl();
   const response = await request(url.href, {
@@ -110,7 +132,7 @@ export async function loadAir(request = fetch, now = Date.now) {
   ) {
     throw new Error("Unexpected air quality response: " + response.status);
   }
-  return parseAir(await response.json(), now());
+  return parseAir(await readAirJson(response.body), now());
 }
 
 export async function refreshAir({

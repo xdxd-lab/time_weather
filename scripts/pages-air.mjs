@@ -1,10 +1,14 @@
 // Air is optional. Transport and validation failures must not cancel sky deployment.
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { loadAir, validateAirSnapshot, writeAir } from "./refresh-air.mjs";
+import {
+  loadAir,
+  readAirJson,
+  validateAirSnapshot,
+  writeAir,
+} from "./refresh-air.mjs";
 
 const previousUrl = "https://xdxd-lab.github.io/time_weather/air-snapshot.json";
-const maxBytes = 65536;
 
 async function previousAir(request) {
   const response = await request(previousUrl, {
@@ -20,14 +24,23 @@ async function previousAir(request) {
   ) {
     throw new Error("Previous air snapshot unavailable");
   }
-  const chunks = [];
-  let bytes = 0;
-  for await (const chunk of response.body) {
-    bytes += chunk.byteLength;
-    if (bytes > maxBytes) throw new Error("Oversized air snapshot");
-    chunks.push(chunk);
+  return readAirJson(response.body);
+}
+
+// The published monitor may run in a different UTC hour from the build.
+function airMarker(data, source) {
+  if (source !== "fresh") return { updated: data?.updated ?? null, source };
+  const cities = Object.values(data.cities);
+  const complete = Array.from({ length: 48 }, (_, i) =>
+    cities.every(({ aqi, pm25 }) => aqi[i] !== null && pm25[i] !== null)
+      ? "1"
+      : "0",
+  ).join("");
+  if (complete[new Date(data.updated).getUTCHours()] === "0") {
+    source = "partial";
+    console.warn("Incomplete current air readings");
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return { updated: data.updated, source, complete };
 }
 
 export async function stageAir(output, { request, readLocal, now = Date.now }) {
@@ -73,7 +86,7 @@ export async function stageAir(output, { request, readLocal, now = Date.now }) {
   );
   await writeFile(
     join(output, "air-freshness.json"),
-    JSON.stringify({ updated: data?.updated ?? null, source }),
+    JSON.stringify(airMarker(data, source)),
     { flag: "wx" },
   );
 }

@@ -16,11 +16,23 @@ export async function checkFreshness(stream, now = Date.now(), kind = "sky") {
   if (
     !Number.isSafeInteger(updated) ||
     updated <= 0 ||
-    Object.keys(data).length !== (air ? 2 : 1) ||
+    Object.keys(data).length !== (air ? 3 : 1) ||
     updated > now ||
     now - updated > 3 * 3600000
   ) {
     throw new Error("Invalid or stale marker");
+  }
+  if (air) {
+    const slot =
+      Math.floor(now / 3600000) - Math.floor(updated / 86400000) * 24;
+    if (
+      typeof data.complete !== "string" ||
+      !/^[01]{48}$/.test(data.complete) ||
+      data.complete[new Date(updated).getUTCHours()] !== "1" ||
+      data.complete[slot] !== "1"
+    ) {
+      throw new Error("Incomplete hourly air coverage");
+    }
   }
   return new Date(updated).toISOString();
 }
@@ -38,7 +50,7 @@ if (
   } catch {
     console.error(
       air
-        ? "Air refresh failed or air-freshness.json is missing, invalid, future or older than three hours"
+        ? "Air refresh failed, readings incomplete or air-freshness.json is missing, invalid, future or older than three hours"
         : "Missing, invalid, future or older than three hours: freshness.json",
     );
     process.exitCode = 1;
