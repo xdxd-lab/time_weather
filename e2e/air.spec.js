@@ -199,3 +199,40 @@ test("keeps the weather usable when Pages has no air snapshot to publish", async
   await expect(page.locator("#hourly-list > li.hour")).toHaveCount(24);
   expect(requests).toEqual([]);
 });
+
+test("shows the backup's own time and drops it exactly at 24 hours", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 850 });
+  const requests = await setup(page);
+  const data = airData();
+  data.backups = [
+    {
+      id: "geo-1668341",
+      time: Date.parse("2026-11-19T02:00:00Z"),
+      updated: Date.parse("2026-11-18T02:46:00Z"),
+      aqi: 0,
+      pm25: 3.25,
+    },
+  ];
+  await page.route(airModule, (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: "export default " + JSON.stringify(data) + ";",
+    }),
+  );
+  await page.goto("./");
+  await expect(page.locator("#air-status")).toContainText("備援");
+  await expect(page.locator("#air-aqi")).toHaveText("0");
+  await expect(page.locator("#air-pm25")).toHaveText("3.3");
+  await expect(page.locator("#air-updated")).toContainText("11/18 10:46");
+  await expect(page.locator("#air-time")).toContainText("11/19 10:00");
+  await page
+    .locator("#air")
+    .screenshot({ path: testInfo.outputPath("air-backup.png") });
+  await page.clock.setFixedTime(new Date("2026-11-19T02:46:00Z"));
+  await expect(page.locator("#air-status")).toContainText("沒有空品");
+  await expect(page.locator("#air-aqi")).toHaveText("—");
+  await expect(page.locator("#air-updated")).toContainText("11/19 09:00");
+  expect(requests).toEqual([]);
+});

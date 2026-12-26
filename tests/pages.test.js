@@ -213,7 +213,21 @@ it("keeps the Pages recipe usable after copying it to workflows", async () => {
   assert.match(yaml, /path: _site\//);
   assert.match(yaml, /needs: build/);
   assert.match(yaml, /if: failure\(\)/);
-  const [build, deploy] = yaml.split("\n  deploy:");
+  const [pipeline, published] = yaml.split("\n  published-air:");
+  const [build, deploy] = pipeline.split("\n  deploy:");
+  assert.match(build, /air_marker=\$\(sha256sum _site\/air-freshness.json/);
+  assert.match(
+    published,
+    /needs: \[build, deploy\]\s+if: needs.build.outputs.air_ok == 'true'/,
+  );
+  assert.match(published, /contents: read/);
+  assert.doesNotMatch(published, /: write|deploy-pages|air-data\.js/);
+  assert.match(published, /needs.build.outputs.air_marker/);
+  assert.match(published, /--max-redirs 0 --max-time 15 --max-filesize/);
+  assert.match(
+    published,
+    /fetch_json 1024 air-freshness.json[^]*sha256sum[^]*EXPECTED[^]*fetch_json 65536 air-snapshot.json[^]*--air --snapshot/,
+  );
   assert.doesNotMatch(build, /pages: write|id-token: write/);
   assert.doesNotMatch(deploy, /checkout|npm/);
   for (const job of [build, deploy]) {

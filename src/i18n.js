@@ -16,6 +16,7 @@ const MESSAGES = Object.freeze({
   "air.unsupported": "目前不支援這座城市的空品資料。",
   "air.error": "暫時無法讀取空品資料。",
   "air.expired": "空品快照已過期，僅顯示 24 小時內的資料。",
+  "air.backup": "目前顯示同時段的備援快照。",
   "air.missing": "目前時段沒有空品資料。",
   "air.noIndex": "目前缺少美國 AQI。",
   "air.noParticles": "目前缺少 PM2.5 濃度。",

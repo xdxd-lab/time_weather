@@ -88,16 +88,16 @@ export function airCoverage(data) {
   ).join("");
 }
 
+function validReading(value) {
+  return Number.isFinite(value) && value >= 0 && value <= 10000;
+}
+
 function validateSeries(aqi, pm25, id) {
   for (const series of [aqi, pm25]) {
     if (
       !Array.isArray(series) ||
       series.length !== 48 ||
-      !series.every(
-        (value) =>
-          value === null ||
-          (Number.isFinite(value) && value >= 0 && value <= 10000),
-      ) ||
+      !series.every((value) => value === null || validReading(value)) ||
       !series.some((value) => value !== null)
     ) {
       throw new Error("Invalid air quality series for " + id);
@@ -122,7 +122,37 @@ export function validateAirSnapshot(data, now) {
     validateSeries(aqi, pm25, id);
     cities[id] = { aqi, pm25 };
   }
-  return { updated, start, cities };
+  const snapshot = { updated, start, cities };
+  if (data.backups !== undefined) {
+    if (
+      !Array.isArray(data.backups) ||
+      data.backups.length > airCities.length * 5
+    ) {
+      throw new Error("Invalid air backups");
+    }
+    const seen = new Set();
+    snapshot.backups = data.backups.map(({ id, time, updated, aqi, pm25 }) => {
+      if (
+        typeof id !== "string" ||
+        !Object.hasOwn(cities, id) ||
+        !Number.isSafeInteger(time) ||
+        time % hour !== 0 ||
+        !Number.isSafeInteger(updated) ||
+        updated <= 0 ||
+        updated > now ||
+        time + hour <= updated ||
+        time >= updated + airMaxAge ||
+        !validReading(aqi) ||
+        !validReading(pm25) ||
+        seen.has(id + ":" + time)
+      ) {
+        throw new Error("Invalid air backup");
+      }
+      seen.add(id + ":" + time);
+      return { id, time, updated, aqi, pm25 };
+    });
+  }
+  return snapshot;
 }
 
 // Bound decoded bytes even when Content-Length is absent or compressed.

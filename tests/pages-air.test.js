@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { stageAir } from "../scripts/pages-air.mjs";
 import { checkFreshness } from "../scripts/check-freshness.mjs";
 import { airCities } from "../src/air-cities.js";
-import { airUrl } from "../scripts/refresh-air.mjs";
+import { airUrl, validateAirSnapshot } from "../scripts/refresh-air.mjs";
 import { airReading } from "../src/air.js";
 
 const hour = 3600000;
@@ -25,14 +25,14 @@ const moduleText = (data) =>
   "// prettier-ignore\nexport default " + JSON.stringify(data) + ";\n";
 const headers = new Headers({ "content-type": "application/json" });
 
-async function run(ctx, request, local = snapshot) {
+async function run(ctx, request, local = snapshot, at = now) {
   const site = await mkdtemp(join(tmpdir(), "tw-air-"));
   ctx.after(() => rm(site, { recursive: true, force: true }));
   await mkdir(join(site, "src"));
   await stageAir(site, {
     request,
     readLocal: () => moduleText(local),
-    now: () => now,
+    now: () => at,
   });
   const read = (path) => readFile(join(site, path), "utf8");
   const data = JSON.parse(await read("air-snapshot.json"));
@@ -252,7 +252,13 @@ it("avoids a newer fallback with no usable readings at the current UTC hour", as
     updated: now - 23 * hour,
   };
   const result = await run(ctx, failedWith(previous), empty);
-  assert.deepEqual(result.data, previous);
+  const { backups, ...primary } = result.data;
+  assert.deepEqual(primary, previous);
+  assert.equal(backups.length, 4 * airCities.length);
+  assert.equal(
+    airReading(result.data, airCities[0].id, now + hour).updated,
+    empty.updated,
+  );
   assert.deepEqual(result.marker, {
     source: "previous",
     updated: previous.updated,
@@ -374,4 +380,111 @@ it("runs the paired air CLI offline and fails closed on missing or mismatched fi
   const invalid = run("--snapshot", file);
   assert.equal(invalid.status, 1);
   assert.doesNotMatch(invalid.stderr, /untrusted/);
+});
+
+it("serves a same-hour pair from a previous UTC day without clearing the primary alert", async (ctx) => {
+  const rows = providerRows();
+  const id = airCities[0].id;
+  rows[0].hourly.pm2_5[10] = null;
+  rows[0].hourly.us_aqi[13] = null;
+  rows[0].hourly.us_aqi[14] = null;
+  const local = JSON.parse(JSON.stringify(snapshot));
+  local.start -= 24 * hour;
+  local.updated = now - 22 * hour + 123;
+  local.cities[id].aqi[34] = 0;
+  local.cities[id].pm25[34] = 3.25;
+  const { data, marker } = await run(ctx, provider(rows), local);
+  const time = now + hour;
+  assert.deepEqual(data.backups, [
+    { id, time, updated: local.updated, aqi: 0, pm25: 3.25 },
+  ]);
+  assert.equal(marker.source, "fresh");
+  assert.equal(marker.complete[10], "0");
+  const check = (at) =>
+    checkFreshness([JSON.stringify(marker)], at, "air", () => [
+      Buffer.from(JSON.stringify(data)),
+    ]);
+  await check(time - 1);
+  await assert.rejects(check(time), /Incomplete/);
+  assert.equal(airReading(data, id, time - 1).updated, now);
+  assert.deepEqual(airReading(data, id, time), {
+    time,
+    updated: local.updated,
+    aqi: 0,
+    pm25: 3.3,
+    status: "目前顯示同時段的備援快照。",
+  });
+  assert.equal(airReading(data, airCities[1].id, time).updated, now);
+  assert.equal(airReading(data, id, time + hour).updated, now);
+  data.backups[0].aqi = 1;
+  await assert.rejects(check(now), /disagree/);
+});
+
+it("keeps the latest complete pair through repeated builds and expires it mid-hour", async (ctx) => {
+  ctx.mock.method(console, "warn", () => {});
+  const id = airCities[0].id;
+  const rows = providerRows();
+  for (let i = 9; i <= 14; i++) rows[0].hourly.us_aqi[i] = null;
+  const previous = { ...snapshot, updated: now - 5 };
+  const request = (url, options) =>
+    url === airUrl().href
+      ? provider(rows)(url)
+      : failedWith(previous)(url, options);
+  const { data, marker } = await run(ctx, request);
+  assert.equal(marker.source, "partial");
+  assert.equal(data.backups.length, 5);
+  assert.equal(data.backups[4].time, now + 4 * hour);
+  assert.equal(airReading(data, id, now).updated, previous.updated);
+  const repeated = await run(ctx, provider(rows), data);
+  assert.deepEqual(repeated.data, data);
+  const pair = data.backups[0];
+  pair.updated = now - 24 * hour + 1;
+  assert.equal(airReading(data, id, now).updated, pair.updated);
+  assert.match(airReading(data, id, now + 1).status, /AQI/);
+  assert.equal(airReading(data, id, now + 1).pm25, 8);
+  for (const change of [
+    { updated: now + 1 },
+    { updated: now - 24 * hour },
+    { aqi: -1 },
+    { pm25: null },
+    { id: "unknown" },
+    { time: now + 1 },
+  ]) {
+    assert.throws(() =>
+      validateAirSnapshot({ ...data, backups: [{ ...pair, ...change }] }, now),
+    );
+  }
+  assert.throws(() =>
+    validateAirSnapshot({ ...data, backups: [pair, pair] }, now),
+  );
+  assert.throws(() => validateAirSnapshot({ ...data, backups: {} }, now));
+  const unsafe = { ...pair, extra: "</script>" };
+  assert.deepEqual(
+    validateAirSnapshot({ ...data, backups: [unsafe] }, now).backups,
+    [pair],
+  );
+});
+
+it("rechecks the published pair at UTC midnight after a 23:59 build", async (ctx) => {
+  const midnight = start + 24 * hour;
+  const rows = providerRows();
+  const id = airCities[0].id;
+  rows[0].hourly.us_aqi[24] = rows[0].hourly.pm2_5[24] = null;
+  const { data, marker } = await run(
+    ctx,
+    provider(rows),
+    snapshot,
+    midnight - 60000,
+  );
+  const check = (at) =>
+    checkFreshness([JSON.stringify(marker)], at, "air", () => [
+      Buffer.from(JSON.stringify(data)),
+    ]);
+  await check(midnight - 1);
+  await assert.rejects(check(midnight), /Incomplete/);
+  assert.equal(airReading(data, id, midnight - 1).updated, marker.updated);
+  assert.equal(airReading(data, id, midnight).updated, snapshot.updated);
+  assert.equal(airReading(data, id, midnight).time, midnight);
+  await check(midnight + hour);
+  assert.equal(airReading(data, id, midnight + hour).updated, marker.updated);
 });

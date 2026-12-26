@@ -6,7 +6,8 @@ export const airHour = 3600000;
 export const airMaxAge = 24 * airHour;
 /** @typedef {import("./types.js").Place} Place */
 /** @typedef {{aqi: (number|null)[], pm25: (number|null)[]}} AirSeries */
-/** @typedef {{start:number, updated:number, cities:Record<string,AirSeries>}} AirSnapshot */
+/** @typedef {{id:string, time:number, updated:number, aqi:number, pm25:number}} AirBackup */
+/** @typedef {{start:number, updated:number, cities:Record<string,AirSeries>, backups?:AirBackup[]}} AirSnapshot */
 
 /** @param {Pick<Place,"source"|"id">} place */
 export function airCity(place) {
@@ -57,18 +58,43 @@ export function airReading(data, id, now) {
     return { status: t("air.error") };
   }
   const slot = Math.floor((now - data.start) / airHour);
-  if (now - data.updated >= airMaxAge || slot < 0 || slot >= 48) {
-    return { status: t("air.expired"), updated: data.updated };
-  }
+  const time = data.start + slot * airHour;
+  const expired = now - data.updated >= airMaxAge || slot < 0 || slot >= 48;
   const a = series.aqi[slot];
   const p = series.pm25[slot];
+  // A pair must come from one run for this exact city and UTC hour.
+  if (expired || !valid(a) || !valid(p)) {
+    const backup = data.backups?.find(
+      (entry) => entry.id === id && entry.time === time,
+    );
+    if (
+      backup &&
+      Number.isSafeInteger(backup.updated) &&
+      backup.updated > 0 &&
+      backup.updated <= now &&
+      now - backup.updated < airMaxAge &&
+      valid(backup.aqi) &&
+      valid(backup.pm25)
+    ) {
+      return {
+        aqi: roundHalfAwayFromZero(backup.aqi),
+        pm25: roundHalfAwayFromZero(backup.pm25, 1),
+        updated: backup.updated,
+        time,
+        status: t("air.backup"),
+      };
+    }
+  }
+  if (expired) {
+    return { status: t("air.expired"), updated: data.updated };
+  }
   const aqi = a !== null && valid(a) ? roundHalfAwayFromZero(a) : null;
   const pm25 = p !== null && valid(p) ? roundHalfAwayFromZero(p, 1) : null;
   return {
     aqi,
     pm25,
     updated: data.updated,
-    time: data.start + slot * airHour,
+    time,
     status:
       aqi === null && pm25 === null
         ? t("air.missing")

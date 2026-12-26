@@ -70,7 +70,7 @@ export class AirCard {
     this.nextUpdate =
       reading.time === undefined
         ? now + 60000
-        : Math.min(reading.time + airHour, this.data.updated + airMaxAge);
+        : Math.min(reading.time + airHour, reading.updated + airMaxAge);
     this.paint(reading);
   }
 
