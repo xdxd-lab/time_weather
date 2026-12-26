@@ -27,6 +27,7 @@
   "scripts": {
     "dev": "node scripts/serve.mjs",
     "dev:live": "node scripts/serve.mjs --live-sky",
+    "refresh:air": "node scripts/refresh-air.mjs",
     "refresh:sky": "node scripts/refresh-sky.mjs",
     "refresh:sky:strict": "node scripts/refresh-sky.mjs --strict",
     "check:sky": "node scripts/refresh-sky.mjs --check",

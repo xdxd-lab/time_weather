@@ -11,9 +11,9 @@
 
 ## 天氣、空品與地點
 
-- **目前網站**：`src/config.js` 指向 Open-Meteo forecast 與 geocoding 的免費端點。`index.html` 頁尾有 Open-Meteo、CC BY 4.0、GeoNames 連結。程式未見 air-quality 端點，本節以 1.6.0 為準。
+- **目前網站**：`src/config.js` 指向 Open-Meteo forecast 與 geocoding 的免費端點。`index.html` 頁尾有 Open-Meteo、CC BY 4.0、GeoNames 連結。1.6.0 之後新增的 `scripts/refresh-air.mjs` 由維護者使用固定城市座標呼叫免費空品端點。前端讀取同站快照，卡片附 Open-Meteo、CAMS 與授權連結，註明模型估計及取整處理。
 - **已確認**：Open-Meteo 免費 API 限非商業。官方列廣告、訂閱、商業產品或推廣為商業用途。商業方案列含天氣、空品與地理編碼。使用量須按變數與時長計算，不一定一個 HTTP 請求等於一次計費呼叫。API 資料 CC BY 4.0 不等於免費 API 服務可商用。官方授權頁要求適當署名、授權連結、指出變更，並在展示 Open-Meteo 資料的地方附近放連結。現有頁尾是否符合各顯示位置及變更說明仍待審核。參考 https://open-meteo.com/en/terms 、https://open-meteo.com/en/pricing 、https://open-meteo.com/en/license 、https://creativecommons.org/licenses/by/4.0/ 。
-- **空品條件**：官方空品文件要求清楚標示 CAMS ENSEMBLE 資料提供者與 Open-Meteo。商用 API key 與 customer- 端點亦見文件。若新增空品，先按所選 model/domain 對照其 citation 和來源條款，並向供應商確認全球域的具體署名。不要直接沿用單一 Open-Meteo 頁尾推論充分。https://open-meteo.com/en/docs/air-quality-api
+- **空品條件**：官方空品文件要求清楚標示 CAMS ENSEMBLE 資料提供者與 Open-Meteo。商用 API key 與 customer- 端點亦見文件。商用前須按所選 model/domain 對照其 citation 和來源條款，並向供應商確認全球域的具體署名。不要直接沿用單一 Open-Meteo 頁尾推論充分。https://open-meteo.com/en/docs/air-quality-api
 - **GeoNames**：其官方資料頁明示 CC BY、允許商用、需署名並連結或其他方式引用 GeoNames。Open-Meteo 地名服務也受其服務條件約束，不能套用 GeoNames 自己的服務配額至 Open-Meteo。現有頁尾已鏈向 GeoNames，仍應核對實際適用版本、資料修改說明及上游特殊來源。https://www.geonames.org/export 、https://open-meteo.com/en/docs/geocoding-api
 
 ## 奇聞與年曆

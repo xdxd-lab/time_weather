@@ -266,7 +266,7 @@ input {
 .layout {
   flex: 1;
   display: grid;
-  grid-template-areas: "hero" "hourly" "conditions" "daily" "sky" "orbit";
+  grid-template-areas: "hero" "hourly" "conditions" "daily" "air" "sky" "orbit";
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: clamp(12px, 1.6vw, 20px);
@@ -1226,7 +1226,7 @@ input {
 
 @media (min-width: 940px) {
   .layout {
-    grid-template-areas: "hero hourly" "conditions daily" "sky sky" "orbit orbit";
+    grid-template-areas: "hero hourly" "conditions daily" "air air" "sky sky" "orbit orbit";
     grid-template-columns: minmax(0, 1fr) minmax(0, 0.95fr);
   }
   .now {
@@ -1991,5 +1991,83 @@ input {
   .orbit .card-hint {
     max-width: 55%;
     text-wrap: balance;
+  }
+}
+
+#air {
+  grid-area: air;
+  display: grid;
+  align-items: center;
+  gap: 16px;
+  color: var(--text-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.air-heading {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  column-gap: 12px;
+}
+.air-heading .section-tag {
+  grid-column: 1/-1;
+}
+#air-city {
+  color: var(--accent);
+  font-weight: 650;
+}
+.air-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-self: stretch;
+}
+.air-values > div {
+  padding: 12px clamp(10px, 1.4vw, 18px);
+  border-radius: var(--radius-md);
+  background: var(--tile);
+}
+.air-values dt {
+  font-weight: 650;
+}
+.air-values dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.air-values strong {
+  color: var(--text);
+  font-size: clamp(26px, 3vw, 34px);
+  font-variant-numeric: tabular-nums;
+}
+#air-level {
+  font-weight: 700;
+  color: var(--accent);
+}
+#air-level.air-elevated {
+  color: var(--warning);
+}
+.air-info {
+  font-size: 13px;
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+}
+#air-status {
+  color: var(--warning);
+  font-weight: 650;
+}
+.air-source {
+  color: var(--text-subtle);
+  font-size: 12px;
+  text-wrap: balance;
+}
+@media (min-width: 760px) {
+  #air {
+    grid-template-columns: minmax(112px, 0.45fr) 1.1fr 1fr;
+  }
+  .air-heading {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
   }
 }

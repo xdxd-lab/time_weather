@@ -1,0 +1,113 @@
+import { rename, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { airCities } from "../src/air-cities.js";
+
+const target = fileURLToPath(new URL("../src/air-data.js", import.meta.url));
+const endpoint = "https://air-quality-api.open-meteo.com/v1/air-quality";
+const hour = 3600000;
+
+export function airUrl() {
+  const url = new URL(endpoint);
+  url.search = new URLSearchParams({
+    latitude: airCities.map((city) => city.latitude).join(","),
+    longitude: airCities.map((city) => city.longitude).join(","),
+    hourly: "us_aqi,pm2_5",
+    timezone: "GMT",
+    timeformat: "unixtime",
+    forecast_days: "2",
+  }).toString();
+  return url;
+}
+
+export function parseAir(rows, updated) {
+  if (!Array.isArray(rows) || rows.length !== airCities.length) {
+    throw new Error("Incomplete air quality response");
+  }
+  const start = Math.floor(updated / (24 * hour)) * 24 * hour;
+  const cities = {};
+  for (const [index, city] of airCities.entries()) {
+    const row = rows[index];
+    const units = row?.hourly_units;
+    const data = row?.hourly;
+    // location_id is the request index (zero is omitted), not a GeoNames ID.
+    if (
+      !row ||
+      row.error ||
+      (row.location_id === undefined ? 0 : row.location_id) !== index ||
+      !Number.isFinite(row.latitude) ||
+      !Number.isFinite(row.longitude) ||
+      Math.abs(row.latitude - city.latitude) > 0.5 ||
+      Math.abs(row.longitude - city.longitude) > 0.5 ||
+      row.timezone !== "GMT" ||
+      row.utc_offset_seconds !== 0 ||
+      units?.time !== "unixtime" ||
+      units.us_aqi !== "USAQI" ||
+      units.pm2_5 !== "μg/m³" ||
+      !Array.isArray(data?.time) ||
+      data.time.length !== 48 ||
+      !data.time.every((time, i) => time === (start + i * hour) / 1000)
+    ) {
+      throw new Error("Unexpected air quality metadata for " + city.id);
+    }
+    const aqi = data.us_aqi;
+    const pm25 = data.pm2_5;
+    for (const series of [aqi, pm25]) {
+      if (
+        !Array.isArray(series) ||
+        series.length !== 48 ||
+        !series.every(
+          (value) =>
+            value === null ||
+            (Number.isFinite(value) && value >= 0 && value <= 10000),
+        ) ||
+        !series.some((value) => value !== null)
+      ) {
+        throw new Error("Invalid air quality series for " + city.id);
+      }
+    }
+    cities[city.id] = { aqi, pm25 };
+  }
+  return { updated, start, cities };
+}
+
+export async function refreshAir({
+  file = target,
+  request = fetch,
+  now = Date.now,
+} = {}) {
+  const url = airUrl();
+  const response = await request(url.href, {
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (
+    !response.ok ||
+    response.url !== url.href ||
+    !/^application\/json(?:\s*;|$)/i.test(
+      response.headers.get("content-type") ?? "",
+    )
+  ) {
+    throw new Error("Unexpected air quality response: " + response.status);
+  }
+  const snapshot = parseAir(await response.json(), now());
+  // Only fixed keys and validated numbers/null reach the same-site module.
+  const temp = file + "." + randomUUID() + ".tmp";
+  try {
+    await writeFile(
+      temp,
+      "// prettier-ignore\nexport default " + JSON.stringify(snapshot) + ";\n",
+      { flag: "wx" },
+    );
+    await rename(temp, file);
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  await refreshAir();
+}

@@ -28,6 +28,7 @@ import {
   setText,
   visuallyHidden,
 } from "./dom.js";
+import { AirCard } from "./air.js";
 import { Orbit } from "./orbit.js";
 import { bindCities, bindMotion, HourPicker } from "./interaction.js";
 import { DROPLET_MARKUP, createWeatherIcon } from "./icons.js";
@@ -53,6 +54,7 @@ export class WeatherView {
     bindMotion();
     this.sky = requireElement("sky", HTMLElement);
     this.orbit = new Orbit();
+    this.air = new AirCard();
     this.feelsNow = requireElement("feels-now", HTMLElement);
     this.rainNow = requireElement("rain-now", HTMLElement);
     this.weekSummary = requireElement("week-summary", HTMLElement);
@@ -121,6 +123,7 @@ export class WeatherView {
   renderClock(now, zone) {
     const { time, date } = formatClock(now, this.locale, zone.timeZone);
     this.orbit.update(now.getTime());
+    this.air.update(now.getTime());
     if (this.clockTime.textContent !== time) {
       this.clockTime.replaceChildren(
         time.slice(0, 5),
@@ -220,6 +223,7 @@ export class WeatherView {
 
   /** @param {Place} place */
   renderPlace(place) {
+    this.air.select(place);
     if (isValidTimeZone(place.timezone)) {
       this.sky.dataset.timezone = place.timezone;
     } else delete this.sky.dataset.timezone;
@@ -234,6 +238,7 @@ export class WeatherView {
 
   /** Shown while waiting for the device's position. */
   renderLocating() {
+    this.air.select(null);
     setText(this.placeName, t("place.locating"));
     setText(this.placeRegion, "");
     this.renderFavoriteState(null);

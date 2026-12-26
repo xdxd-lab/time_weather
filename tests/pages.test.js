@@ -76,6 +76,10 @@ it("stages only public files, keeps external text inert and refuses to reuse out
     "assets/icons/aurora.jpg",
     "assets/css/sky.css",
     "src/main.js",
+    "src/air.js",
+    "src/air-cities.js",
+    "src/air-data.js",
+    "src/ui/air.js",
     "src/sky-data.js",
   ]) {
     assert.ok(paths.includes(path));

@@ -5,6 +5,22 @@
  */
 
 const MESSAGES = Object.freeze({
+  "air.good": "良好",
+  "air.moderate": "普通",
+  "air.sensitive": "對敏感族群不健康",
+  "air.unhealthy": "不健康",
+  "air.veryUnhealthy": "非常不健康",
+  "air.hazardous": "危害",
+  "air.loading": "正在讀取空品資料…",
+  "air.device": "不支援裝置定位。請搜尋城市查看空品。",
+  "air.unsupported": "目前不支援這座城市的空品資料。",
+  "air.error": "暫時無法讀取空品資料。",
+  "air.expired": "空品快照已過期，僅顯示 24 小時內的資料。",
+  "air.missing": "目前時段沒有空品資料。",
+  "air.noIndex": "目前缺少美國 AQI。",
+  "air.noParticles": "目前缺少 PM2.5 濃度。",
+  "air.time": "模型有效時間 {time}",
+  "air.updated": "快照產生時間 {time}",
   "sound.name": "自然音景",
   "sound.nature": "大自然音樂・晨光",
   "sound.water": "水流・山澗",

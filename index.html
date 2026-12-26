@@ -67,6 +67,9 @@
          tests/markup.test.js. -->
     <link rel="modulepreload" href="src/app.js" />
     <link rel="modulepreload" href="src/astronomy.js" />
+    <link rel="modulepreload" href="src/air.js" />
+    <link rel="modulepreload" href="src/air-cities.js" />
+    <link rel="modulepreload" href="src/ui/air.js" />
     <link rel="modulepreload" href="src/sky.js" />
     <link rel="modulepreload" href="src/sounds.js" />
     <link rel="modulepreload" href="src/ui/orbit.js" />
@@ -531,6 +534,33 @@
         <ol id="daily-list" class="daily">
           <li class="list-placeholder">載入中…</li>
         </ol>
+      </section>
+      <section id="air" class="card" aria-labelledby="air-title">
+        <div class="air-heading">
+          <p class="section-tag">城市模型估計</p>
+          <h2 class="card-title" id="air-title">空氣品質</h2>
+          <p id="air-city"></p>
+        </div>
+        <dl class="air-values">
+          <div>
+            <dt>美國 AQI</dt>
+            <dd><strong id="air-aqi">—</strong><span id="air-level"></span></dd>
+          </div>
+          <div>
+            <dt>PM2.5</dt>
+            <dd><strong id="air-pm25">—</strong><span>μg/m³</span></dd>
+          </div>
+        </dl>
+        <div class="air-info">
+          <p id="air-status" role="status"></p>
+          <p id="air-time"></p>
+          <p id="air-updated"></p>
+          <p class="air-source">來源
+            <a href="https://open-meteo.com/en/docs/air-quality-api" rel="noreferrer">Open-Meteo</a> ·
+            <a href="https://atmosphere.copernicus.eu/" rel="noreferrer">CAMS 全球與歐洲 ENSEMBLE</a>
+            · <a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a>（數值經四捨五入）
+          </p>
+        </div>
       </section>
       <section id="sky" class="card" aria-label="天地奇聞"></section>
       <section id="orbit" class="card orbit" aria-labelledby="orbit-title">

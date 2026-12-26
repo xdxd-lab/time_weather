@@ -34,6 +34,10 @@ const files = [
     "satellite.jpg",
   ].map((name) => "assets/icons/" + name),
   ...[
+    "air",
+    "air-cities",
+    "air-data",
+    "ui/air",
     "api/forecast",
     "api/geocoding",
     "api/http",
