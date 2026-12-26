@@ -1,6 +1,6 @@
 /**
- * The view layer: turns app state into DOM updates. It holds no state of its
- * own beyond element references, and it never fetches data.
+ * The view layer: turns app state into DOM updates. Interaction state lives
+ * in the controls. The view never fetches data.
  */
 
 import {
@@ -10,6 +10,7 @@ import {
 import {
   PLACEHOLDER,
   formatClock,
+  isValidTimeZone,
   formatDayLabel,
   formatLocalTime,
   formatPercent,
@@ -27,6 +28,8 @@ import {
   setText,
   visuallyHidden,
 } from "./dom.js";
+import { Orbit } from "./orbit.js";
+import { bindCities, bindMotion, HourPicker } from "./interaction.js";
 import { DROPLET_MARKUP, createWeatherIcon } from "./icons.js";
 
 /** @typedef {import("../types.js").Forecast} Forecast */
@@ -47,6 +50,12 @@ export class WeatherView {
   constructor(locale) {
     this.locale = locale;
     this.root = document.body;
+    bindMotion();
+    this.sky = requireElement("sky", HTMLElement);
+    this.orbit = new Orbit();
+    this.feelsNow = requireElement("feels-now", HTMLElement);
+    this.rainNow = requireElement("rain-now", HTMLElement);
+    this.weekSummary = requireElement("week-summary", HTMLElement);
     this.hero = requireElement("hero", HTMLElement);
     this.clockLabel = requireElement("clock-label", HTMLElement);
     this.clockZone = requireElement("clock-zone", HTMLElement);
@@ -56,6 +65,7 @@ export class WeatherView {
     this.placeRegion = requireElement("place-region", HTMLElement);
     this.favorites = requireElement("favorites", HTMLElement);
     this.favoriteList = requireElement("favorite-list", HTMLElement);
+    this.syncCities = bindCities(this.favoriteList);
     this.favoriteToggle = requireElement("favorite-toggle", HTMLButtonElement);
     this.favoriteMessage = requireElement("favorite-message", HTMLElement);
     setText(
@@ -81,6 +91,7 @@ export class WeatherView {
     this.refreshButton = requireElement("refresh-button", HTMLButtonElement);
     this.locateButton = requireElement("locate-button", HTMLButtonElement);
     this.hourlyList = requireElement("hourly-list", HTMLOListElement);
+    this.hourPicker = new HourPicker(this.hourlyList);
     this.hourlySwipe = requireElement("hourly-swipe", HTMLElement);
     this.hourlyHint = requireElement("hourly-hint", HTMLElement);
     this.hourlyPrev = requireElement("hourly-prev", HTMLButtonElement);
@@ -109,7 +120,13 @@ export class WeatherView {
    */
   renderClock(now, zone) {
     const { time, date } = formatClock(now, this.locale, zone.timeZone);
-    setText(this.clockTime, time);
+    this.orbit.update(now.getTime());
+    if (this.clockTime.textContent !== time) {
+      this.clockTime.replaceChildren(
+        time.slice(0, 5),
+        createElement("span", "clock-seconds", time.slice(5)),
+      );
+    }
     if (this.clockDate.textContent !== date) {
       // Keep the Chinese weekday intact while allowing the date to wrap.
       const weekday = date.match(/星期[一二三四五六日天]$/u)?.[0];
@@ -160,6 +177,7 @@ export class WeatherView {
     });
     this.favoriteList.replaceChildren(...buttons);
     this.favorites.hidden = buttons.length === 0;
+    this.syncCities();
     if (focusId) {
       const target = buttons.find((button) => button.dataset.id === focusId);
       (target ?? buttons[0] ?? this.placeName).focus();
@@ -202,6 +220,9 @@ export class WeatherView {
 
   /** @param {Place} place */
   renderPlace(place) {
+    if (isValidTimeZone(place.timezone)) {
+      this.sky.dataset.timezone = place.timezone;
+    } else delete this.sky.dataset.timezone;
     const name =
       place.source === "default"
         ? `${place.name}${t("place.defaultSuffix")}`
@@ -227,7 +248,11 @@ export class WeatherView {
     const today = forecast.daily[0];
     const weather = describeWeather(current.weatherCode);
 
+    if (isValidTimeZone(forecast.timezone)) {
+      this.sky.dataset.timezone = forecast.timezone;
+    }
     this.root.dataset.sky = weather.sky;
+    this.root.dataset.overcast = String(current.weatherCode === 3);
     this.root.dataset.daylight = current.isDay ? "day" : "night";
 
     this.conditionIcon.replaceChildren(
@@ -268,13 +293,73 @@ export class WeatherView {
     setText(this.detailSunrise, formatLocalTime(today?.sunrise));
     setText(this.detailSunset, formatLocalTime(today?.sunset));
 
-    this.renderHourly(forecast);
+    setText(
+      this.feelsNow,
+      t("comfort.feels", {
+        temperature: formatTemperature(current.apparentTemperature),
+      }),
+    );
+    setText(
+      this.rainNow,
+      t("comfort.rain", {
+        rain: formatPercent(forecast.hourly[0]?.precipitationProbability),
+      }),
+    );
+    this.renderMetrics(forecast);
+    this.orbit.render(place, forecast);
+    this.renderHourly(forecast, place.id);
     this.renderDaily(forecast, place.id);
     document.title = t("document.title", {
       temperature: formatTemperature(current.temperature),
       condition: weather.label,
       place: place.name,
     });
+  }
+
+  /** @param {Forecast | null} forecast */
+  renderMetrics(forecast) {
+    const current = forecast?.current;
+    const today = forecast?.daily[0];
+    const low = today?.temperatureMin;
+    const high = today?.temperatureMax;
+    // Bars represent explicit scales. The daily temperature bounds are
+    // shared with the weekly chart. Missing values never imply a zero.
+    /** @param {HTMLElement} node @param {number | null | undefined} value @param {number} min @param {number} max */
+    const meter = (node, value, min, max) => {
+      const tile = node.parentElement;
+      if (!tile) return;
+      if (typeof value !== "number" || max <= min) {
+        tile.style.removeProperty("--level");
+        tile.classList.remove("has-reading");
+        return;
+      }
+      const level = Math.max(
+        0,
+        Math.min(100, (100 * (value - min)) / (max - min)),
+      );
+      tile.style.setProperty("--level", `${level}%`);
+      tile.classList.add("has-reading");
+    };
+    meter(this.detailHumidity, current?.humidity, 0, 100);
+    meter(this.detailUv, today?.uvIndexMax, 0, 11);
+    meter(
+      this.detailFeels,
+      current?.apparentTemperature,
+      low ?? 0,
+      typeof low === "number" ? (high ?? low) : 0,
+    );
+    meter(this.detailPressure, current?.pressure, 950, 1050);
+    const wind = this.detailWind.parentElement;
+    if (
+      typeof current?.windDirection === "number" &&
+      current.windSpeed !== null &&
+      current.windSpeed >= 1
+    ) {
+      wind?.style.setProperty("--bearing", `${current.windDirection}deg`);
+      wind?.classList.add("has-direction");
+    } else {
+      wind?.classList.remove("has-direction");
+    }
   }
 
   /**
@@ -311,8 +396,8 @@ export class WeatherView {
     );
   }
 
-  /** @param {Forecast} forecast */
-  renderHourly(forecast) {
+  /** @param {Forecast} forecast @param {string} placeId */
+  renderHourly(forecast, placeId) {
     // Keep the hour's rain probability, but use the same "now" as the hero.
     // After an hour rollover current already contains the forecast estimate.
     const slots = forecast.hourly.slice();
@@ -322,6 +407,9 @@ export class WeatherView {
     }
     const items = slots.map((slot, index) => {
       const item = createElement("li", "hour");
+      item.id = "forecast-hour-" + index;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", "false");
       // API timestamps are local to the forecast city, not the device.
       const time = formatLocalTime(slot.time);
       const label = createElement(
@@ -343,7 +431,8 @@ export class WeatherView {
       return item;
     });
     this.hourlyList.replaceChildren(...items);
-    this.renderHourlyTrend(slots);
+    const positions = this.renderHourlyTrend(slots);
+    this.hourPicker.render(slots, placeId, positions);
     this.updateHourlyControls();
   }
 
@@ -352,7 +441,9 @@ export class WeatherView {
     const temps = slots.map((slot) => slot.temperature);
     const values = temps.filter((temperature) => temperature !== null);
     this.hourlyTrend.hidden = values.length < 2;
-    if (this.hourlyTrend.hidden) return;
+    /** @type {(string | null)[]} */
+    const positions = [];
+    if (this.hourlyTrend.hidden) return positions;
     const lastIndex = slots.length - 1;
     const times = this.hourlyTrendTimes;
     times.replaceChildren(
@@ -382,12 +473,14 @@ export class WeatherView {
     for (const [index, temperature] of temps.entries()) {
       const x = ((index * plotWidth) / (temps.length - 1)).toFixed(2);
       if (temperature === null) {
+        positions.push(null);
         if (start !== null) area.push(`L${last} 44H${start}Z`);
         start = null;
         continue;
       }
       const y =
         span === 0 ? "22" : (38 - ((temperature - low) / span) * 32).toFixed(2);
+      positions.push(y);
       const point = `${x} ${y}`;
       if (start === null) {
         start = x;
@@ -409,6 +502,7 @@ export class WeatherView {
         max: formatTemperature(high),
       }),
     );
+    return positions;
   }
 
   /**
@@ -424,6 +518,15 @@ export class WeatherView {
       (value) => typeof value === "number",
     );
     const floor = Math.min(...values);
+    setText(
+      this.weekSummary,
+      values.length
+        ? t("week.summary", {
+            max: formatTemperature(Math.max(...values)),
+            min: formatTemperature(floor),
+          })
+        : "",
+    );
     const span = Math.max(...values) - floor || 1;
     const focusedDate = this.dailyList
       .querySelector("details:focus-within")
@@ -458,6 +561,22 @@ export class WeatherView {
         fill.style.setProperty("--range-start", `${start.toFixed(1)}%`);
         fill.style.setProperty("--range-end", `${end.toFixed(1)}%`);
         bar.append(fill);
+        const current = forecast.current.temperature;
+        if (
+          day.date === today &&
+          current >= day.temperatureMin &&
+          current <= day.temperatureMax
+        ) {
+          const marker = createElement("span", "today-marker");
+          marker.style.setProperty(
+            "--current",
+            `${((current - floor) / span) * 100}%`,
+          );
+          marker.title = t("week.marker", {
+            temperature: formatTemperature(current),
+          });
+          bar.append(marker);
+        }
       }
 
       const minimum = createElement("span", "day-min");
@@ -525,6 +644,15 @@ export class WeatherView {
    * @param {boolean} loading Whether new data is on its way (vs. failed).
    */
   clearWeather(loading) {
+    this.root.dataset.sky = "pending";
+    delete this.root.dataset.overcast;
+    this.root.dataset.daylight = "day";
+    this.orbit.clear();
+    this.hourPicker.render([], "", []);
+    this.renderMetrics(null);
+    setText(this.weekSummary, "");
+    setText(this.feelsNow, t("comfort.feels", { temperature: PLACEHOLDER }));
+    setText(this.rainNow, t("comfort.rain", { rain: PLACEHOLDER }));
     const condition = t(loading ? "weather.loading" : "weather.unavailable");
     const listMessage = t(
       loading ? "forecast.loading" : "forecast.unavailable",

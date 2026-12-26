@@ -26,6 +26,7 @@ const CONTENT_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
   ".ico": "image/x-icon",
+  ".jpg": "image/jpeg",
   ".js": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".mjs": "text/javascript; charset=utf-8",
@@ -65,6 +66,11 @@ function sendText(response, status, message) {
   response.end(message);
 }
 
+const live = process.argv.includes("--live-sky")
+  ? (await import("./live-sky.mjs")).createLiveSky()
+  : null;
+live?.warm();
+
 const server = createServer(async (request, response) => {
   const { pathname } = new URL(request.url ?? "/", `http://${HOST}`);
   if (pathname === "/" || pathname === BASE.slice(0, -1)) {
@@ -80,7 +86,9 @@ const server = createServer(async (request, response) => {
     // Like Pages, serve the error document at the original (possibly deep) URL.
     const match = await resolveFile(pathname);
     const file = match ?? join(ROOT, "404.html");
-    const body = await readFile(file);
+    const current =
+      live && pathname === BASE + "src/sky-data.js" ? await live.get() : null;
+    const body = current ?? (await readFile(file));
     response.writeHead(match ? 200 : 404, {
       "Content-Type":
         CONTENT_TYPES[extname(file)] ?? "application/octet-stream",

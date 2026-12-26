@@ -26,6 +26,8 @@
   },
   "scripts": {
     "dev": "node scripts/serve.mjs",
+    "dev:live": "node scripts/serve.mjs --live-sky",
+    "refresh:sky": "node scripts/refresh-sky.mjs",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

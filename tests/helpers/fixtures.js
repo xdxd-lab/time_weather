@@ -58,6 +58,7 @@ export function forecastResponse(overrides = {}) {
     },
     hourly: {
       time: times,
+      cloud_cover: times.map(() => 23),
       temperature_2m: times.map((_, index) => 15 + (index % 10)),
       weather_code: times.map(() => 61),
       precipitation_probability: times.map((_, index) => index),
